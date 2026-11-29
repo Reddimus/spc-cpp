@@ -277,6 +277,9 @@ Result<HttpResponse> HttpClient::get(std::string_view path) const {
 	}
 	const std::string url =
 		is_absolute_url(path) ? std::string{path} : impl.config.base_url + std::string{path};
+	if (url.find('\0') != std::string::npos) {
+		return std::unexpected(Error::invalid_request("URL must not contain NUL bytes"));
+	}
 	if (!is_absolute_url(url)) {
 		return std::unexpected(Error::invalid_request(
 			"URL must use http:// or https:// (set ClientConfig::base_url for relative paths)"));

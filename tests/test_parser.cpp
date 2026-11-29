@@ -359,6 +359,27 @@ TEST(Parser, DegenerateEsriRingsAreDropped) {
 	EXPECT_EQ(parsed.features[0].rings.size(), 1u);
 }
 
+TEST(Parser, NonFiniteRingAreaIsDropped) {
+	// Collinear vertices near 1e200 make ring_signed_area() compute inf - inf (NaN).
+	const std::string geojson = geojson_feature(
+		R"({"LABEL":"SLGT"})",
+		R"({"type":"Polygon","coordinates":[[[1e200,1e200],[2e200,2e200],[3e200,3e200],[1e200,1e200]]]})");
+	EXPECT_TRUE(parse_categorical(geojson, 1).features.empty());
+	EXPECT_TRUE(
+		parse_probabilistic(
+			geojson_feature(
+				R"({"LABEL":15})",
+				R"({"type":"Polygon","coordinates":[[[1e200,1e200],[2e200,2e200],[3e200,3e200],[1e200,1e200]]]})"),
+			1, "tornado")
+			.features.empty());
+
+	// Clockwise box with overflowed area (-inf) under degree reference.
+	const std::string esri =
+		R"({"spatialReference":{"wkid":4326},"features":[{"attributes":{"label":"CIG1","dn":15},"geometry":{"rings":[[[0,0],[0,1e200],[1e200,1e200],[1e200,0],[0,0]]]}}]})";
+	EXPECT_TRUE(parse_conditional_intensity(esri, 1, "tornado").features.empty());
+	EXPECT_TRUE(parse_day4_8(esri, 4).features.empty());
+}
+
 TEST(Parser, CategoricalDnFallbackMapsSpcCodes) {
 	struct Case {
 		const char* props;

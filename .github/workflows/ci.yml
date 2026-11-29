@@ -116,7 +116,7 @@ jobs:
         run: |
           arch -x86_64 build/tests/spc_tests
           arch -x86_64 build/tests/spc_allocation_tests
-      # The benchmarks' macOS-only memory counters build and run only here.
+      # The benchmarks' macOS-only instruction counter builds and runs only here.
       - name: Run each benchmark once
         run: build/benchmarks/spc_benchmarks --benchmark_dry_run=true
       - name: Check installed and FetchContent consumers

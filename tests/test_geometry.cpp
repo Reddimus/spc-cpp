@@ -64,4 +64,14 @@ TEST(Geometry, EmptyShapesContainNothing) {
 	EXPECT_FALSE(point_in_feature(0.0, 0.0, OutlookFeature{}));
 }
 
+TEST(Geometry, DegenerateSegmentsContainNothing) {
+	const Polygon single{{0.0, 0.0}};
+	EXPECT_FALSE(point_in_polygon(0.0, 0.0, single));
+	EXPECT_FALSE(point_in_polygon(-1.0, 0.0, single));
+
+	const Polygon segment{{-98.1, 34.1}, {-94.3, 38.7}};
+	EXPECT_FALSE(point_in_polygon(-95.95217391304348, 36.7, segment));
+	EXPECT_FALSE(point_in_polygon(-99.0, 36.7, segment));
+}
+
 } // namespace

@@ -5,8 +5,11 @@
 namespace spc {
 
 bool point_in_polygon(double lon, double lat, const Polygon& poly) noexcept {
-	bool inside = false;
 	const std::size_t n = poly.size();
+	if (n < 3) {
+		return false;
+	}
+	bool inside = false;
 	for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
 		const double xi = poly[i].lon;
 		const double yi = poly[i].lat;

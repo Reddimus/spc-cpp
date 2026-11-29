@@ -15,23 +15,6 @@ using detail::Json;
 
 namespace {
 
-/// NOAA marks "no risk" polygons with dn 0.
-bool has_zero_dn(const Json& props) {
-	const Json* dn = detail::lookup(props, "dn");
-	if (dn == nullptr) {
-		return false;
-	}
-	if (dn->is_number()) {
-		return dn->get<double>() == 0.0;
-	}
-	if (!dn->is_string()) {
-		return false;
-	}
-	const std::string text = dn->get<std::string>();
-	const detail::ParsedNumber parsed = detail::parse_double(text);
-	return parsed.ok && parsed.value == 0.0 && parsed.consumed == text.size();
-}
-
 /// Days 1 and 2 publish only a dn band index, and the two layers use the same
 /// indexes for different labels.
 std::string label_from_dn(const Json& props, FireWeatherLayer layer) {
@@ -90,7 +73,8 @@ FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t
 			continue;
 		}
 		std::string label = detail::first_string(*props, {"LABEL", "label"});
-		if (has_zero_dn(*props) || label == "Probability Too Low") {
+		if (detail::try_json_number_or_numeric_string(*props, "dn") == 0.0 ||
+			label == "Probability Too Low") {
 			continue;
 		}
 		FireWeatherFeature f;

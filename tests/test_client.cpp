@@ -936,6 +936,23 @@ TEST(ClientErrors, OnlyStatuses500To599AreServerErrors) {
 	EXPECT_EQ(Error::from_response(600, "").code, ErrorCode::Unknown);
 }
 
+TEST(ClientErrors, PreservesNonArcGisJsonErrorBodies) {
+	const Error fast_api = Error::from_response(422, R"({"detail":"Invalid timestamp"})");
+	EXPECT_EQ(fast_api.code, ErrorCode::Unknown);
+	EXPECT_EQ(fast_api.message, R"({"detail":"Invalid timestamp"})");
+
+	const Error rate_limit = Error::from_response(429, R"({"error":"Too many requests"})");
+	EXPECT_EQ(rate_limit.code, ErrorCode::RateLimited);
+	EXPECT_EQ(rate_limit.message, R"({"error":"Too many requests"})");
+
+	const Error arcgis_no_msg = Error::from_response(500, R"({"error":{"code":500}})");
+	EXPECT_EQ(arcgis_no_msg.message, "HTTP 500");
+
+	const Error arcgis_helper_no_msg = Error::from_arcgis(500, R"({"error":{"code":500}})");
+	EXPECT_EQ(arcgis_helper_no_msg.message, "ArcGIS error 500");
+	EXPECT_EQ(arcgis_helper_no_msg.detail, "arcgisCode=500");
+}
+
 TEST(ClientErrors, AMalformedBodyIsAParseErrorNotAnException) {
 	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
 	transport->responses = {{200, "<html>maintenance</html>", {}},
