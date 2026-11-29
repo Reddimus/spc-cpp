@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changed and why, in a few sentences. Link the issue if there is one. -->
+<!-- Write for a first-time contributor, reviewer, or user: state what changed and why as concisely as possible without losing clarity, omit local-only context, and add images, GIFs, videos, or Mermaid diagrams when helpful. Link the issue if there is one. -->
 
 ## Testing
 

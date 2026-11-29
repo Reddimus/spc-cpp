@@ -74,7 +74,15 @@ make tidy CMAKE_ARGS="-DCMAKE_CXX_COMPILER=$llvm/bin/clang++ \
 - **Stable parser behavior:** Keep key-case fallbacks (`LABEL`/`label`/`dn`), numeric-string parsing, outer-ring-only geometry, and product-specific label mappers (each product uses its own mapper rather than sharing `severity_from_label`). `tests/golden/` guards output against unintended regressions.
 - **Offline unit tests:** Test clients through `HttpTransport` or the loopback servers in [`tests/support/`](tests/support/); unit tests never hit the network.
 - **ArcGIS layer contract:** If NOAA renumbers layers, update `kLayers` in [`src/api/client.cpp`](src/api/client.cpp) and [`tests/fixtures/arcgis_layers_2026-09-03.json`](tests/fixtures/arcgis_layers_2026-09-03.json) together, then run `python3 tools/verify_arcgis_metadata.py` against the live services.
-- **Short comments:** Comment *why*, not *what*; keep history in commit messages and [`CHANGELOG.md`](CHANGELOG.md).
+
+## Writing PRs, docs, and comments
+
+Write every pull request description, document, and code comment for a contributor, reviewer, or user reading it for the first time:
+
+- **Clear and concise:** Keep writing easy to follow and as short as reasonably possible without sacrificing quality.
+- **Explain why:** Comment *why* a choice exists rather than repeating what the code does; leave history to git commits and [`CHANGELOG.md`](CHANGELOG.md).
+- **Use visual aids:** Include images, GIFs, videos, or Mermaid diagrams whenever they help explain architecture, flows, or behavior.
+- **Keep context public:** Omit details that are only local to your machine or private workflow unless they are directly relevant to the text.
 
 ## Fixtures and golden tests
 
