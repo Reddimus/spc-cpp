@@ -117,6 +117,24 @@ TEST(Retry, RetryAfterToleratesSurroundingWhitespace) {
 	EXPECT_EQ(retry_after(response), std::chrono::seconds{30});
 }
 
+TEST(Retry, RetryAfterToleratesTrailingLineEndings) {
+	for (const std::string_view value : {"30\r", "30\n", "30\r\n", " \t30 \r\n", "\r\n30\r\n"}) {
+		EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", std::string{value}}}}),
+				  std::chrono::seconds{30})
+			<< value;
+	}
+
+	EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", "99999999999999999999\r\n"}}}),
+			  std::chrono::hours{24 * 365});
+
+	for (const std::string_view value :
+		 {"\r\n", "\r", "\n", " \r\n", "30\r\n60", "30\n5", "30\r5", "-1\r\n"}) {
+		EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", std::string{value}}}}),
+				  std::chrono::milliseconds{0})
+			<< value;
+	}
+}
+
 TEST(Retry, AHugeRetryAfterIsCappedInsteadOfOverflowing) {
 	const HttpResponse response{429, "", {{"Retry-After", "99999999999999999"}}};
 

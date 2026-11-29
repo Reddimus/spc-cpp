@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `retry_after` trims surrounding CR/LF line endings as well as spaces and
+  tabs so custom `HttpTransport` headers such as `"30\r\n"` honor the
+  requested wait (#71).
+
 ## [0.4.14] - 2026-11-28
 
 ### Fixed

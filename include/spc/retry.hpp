@@ -98,14 +98,15 @@ struct RetryPolicy {
 		if (!matches) {
 			continue;
 		}
-		// A custom transport may leave the space after the colon in the value.
+		// A custom transport may leave whitespace or a line ending around the value.
+		constexpr std::string_view kWhitespace{" \t\r\n"};
 		std::string_view value = header.second;
-		const std::size_t start = value.find_first_not_of(" \t");
+		const std::size_t start = value.find_first_not_of(kWhitespace);
 		if (start == std::string_view::npos) {
 			return std::chrono::milliseconds{0};
 		}
 		value.remove_prefix(start);
-		value.remove_suffix(value.size() - value.find_last_not_of(" \t") - 1);
+		value.remove_suffix(value.size() - value.find_last_not_of(kWhitespace) - 1);
 		// Cap before converting so a huge value cannot overflow.
 		constexpr std::int64_t kMaxSeconds = std::int64_t{365} * 24 * 60 * 60;
 		std::int64_t seconds = 0;
