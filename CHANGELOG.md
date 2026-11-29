@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-11-29
+
 ### Fixed
 
 - `retry_after` trims surrounding CR/LF line endings as well as spaces and
