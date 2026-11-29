@@ -60,9 +60,6 @@ double normalized_probability(const Json& obj);
 /// digits that name no real UTC time such as month 13, is returned as is.
 std::string spc_ts_to_iso8601(std::string_view spc_ts);
 
-/// `spc_ts_to_iso8601(json_string(j, key))`.
-std::string as_spc_ts(const Json& j, const char* key);
-
 /// Outer rings of a GeoJSON Polygon or MultiPolygon. Holes are dropped.
 std::vector<Polygon> parse_rings(const Json& geom);
 

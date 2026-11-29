@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `HttpClient::get` rejects URLs containing embedded NUL bytes with
+  `ErrorCode::InvalidRequest` instead of truncating them at the first NUL before
+  libcurl.
+- Drop rings whose signed area overflows to non-finite values in both GeoJSON
+  `parse_rings` and Esri `parse_esri_rings`.
+- `point_in_polygon` returns `false` immediately for polygons with fewer than
+  3 vertices, preventing 1-ULP edge asymmetries on 2-vertex segments from
+  evaluating as inside.
+- `Error::from_response` preserves non-ArcGIS JSON error bodies (such as API
+  error messages without an ArcGIS `"error"` object) instead of dropping them
+  to `"HTTP <status>"`.
+- `calculate_retry_delay` clamps `initial_delay` to `max_delay` before applying
+  jitter so attempt 1 respects `jitter_factor` consistently.
+
 ## [0.4.13] - 2026-11-28
 
 ### Changed

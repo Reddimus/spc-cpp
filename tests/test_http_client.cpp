@@ -366,6 +366,42 @@ TEST(HttpClient, RejectsSchemelessPathsWithoutAnHttpBaseUrl) {
 	EXPECT_FALSE(should_retry(result.error(), RetryPolicy{}));
 }
 
+TEST(HttpClient, RejectsUrlsContainingEmbeddedNulBytes) {
+	LoopbackServer server{[](const LoopbackRequest&) { return http_response("200 OK", "ok"); }};
+	const HttpClient direct;
+	std::string absolute_with_nul = server.url("/ok");
+	absolute_with_nul.push_back('\0');
+	absolute_with_nul += "/secret";
+
+	const Result<HttpResponse> direct_res = direct.get(absolute_with_nul);
+	ASSERT_FALSE(direct_res);
+	EXPECT_EQ(direct_res.error().code, ErrorCode::InvalidRequest);
+	EXPECT_FALSE(should_retry(direct_res.error(), RetryPolicy{}));
+
+	ClientConfig base_with_nul_cfg;
+	base_with_nul_cfg.base_url = server.url("/api");
+	base_with_nul_cfg.base_url.push_back('\0');
+	base_with_nul_cfg.base_url += "/ignored";
+	const HttpClient base_with_nul{base_with_nul_cfg};
+	const Result<HttpResponse> base_res = base_with_nul.get("/items");
+	ASSERT_FALSE(base_res);
+	EXPECT_EQ(base_res.error().code, ErrorCode::InvalidRequest);
+	EXPECT_FALSE(should_retry(base_res.error(), RetryPolicy{}));
+
+	ClientConfig valid_base_cfg;
+	valid_base_cfg.base_url = server.url("/api");
+	const HttpClient valid_base{valid_base_cfg};
+	std::string rel_with_nul = "/items";
+	rel_with_nul.push_back('\0');
+	rel_with_nul += "/secret";
+	const Result<HttpResponse> rel_res = valid_base.get(rel_with_nul);
+	ASSERT_FALSE(rel_res);
+	EXPECT_EQ(rel_res.error().code, ErrorCode::InvalidRequest);
+	EXPECT_FALSE(should_retry(rel_res.error(), RetryPolicy{}));
+
+	EXPECT_TRUE(server.requests().empty());
+}
+
 TEST(HttpClient, AMalformedUrlIsAnInvalidRequest) {
 	const HttpClient client;
 

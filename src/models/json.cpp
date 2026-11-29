@@ -177,18 +177,15 @@ std::string spc_ts_to_iso8601(std::string_view spc_ts) {
 		}
 		return value;
 	};
-	const std::chrono::year_month_day date{std::chrono::year{static_cast<int>(digits(0, 4))},
+	const unsigned year = digits(0, 4);
+	const std::chrono::year_month_day date{std::chrono::year{static_cast<int>(year)},
 										   std::chrono::month{digits(4, 2)},
 										   std::chrono::day{digits(6, 2)}};
-	if (digits(0, 4) == 0 || !date.ok() || digits(8, 2) > 23 || digits(10, 2) > 59) {
+	if (year == 0 || !date.ok() || digits(8, 2) > 23 || digits(10, 2) > 59) {
 		return std::string{spc_ts};
 	}
 	return std::format("{}-{}-{}T{}:{}:00Z", spc_ts.substr(0, 4), spc_ts.substr(4, 2),
 					   spc_ts.substr(6, 2), spc_ts.substr(8, 2), spc_ts.substr(10, 2));
-}
-
-std::string as_spc_ts(const Json& j, const char* key) {
-	return spc_ts_to_iso8601(json_string(j, key));
 }
 
 std::vector<Polygon> parse_rings(const Json& geom) {
@@ -223,7 +220,8 @@ std::vector<Polygon> parse_rings(const Json& geom) {
 	};
 
 	auto push_if_valid = [&out](Polygon ring) {
-		if (ring.size() >= 3 && ring_signed_area(ring) != 0.0) {
+		const double area = ring_signed_area(ring);
+		if (ring.size() >= 3 && std::isfinite(area) && area != 0.0) {
 			out.push_back(std::move(ring));
 		}
 	};
@@ -308,9 +306,10 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 			validate_mercator(r); // Validate holes too, before the winding filter.
 		}
 		// Counter-clockwise (positive area in source coordinates) is an Esri hole;
-		// zero area (fewer than 3 points, identical points, or collinear vertices)
-		// is not a polygon.
-		if (r.size() < 3 || !(ring_signed_area(r) < 0.0)) {
+		// zero or non-finite area (fewer than 3 points, identical points, collinear
+		// vertices, or overflowed coordinates) is not a polygon.
+		const double area = ring_signed_area(r);
+		if (r.size() < 3 || !std::isfinite(area) || area >= 0.0) {
 			continue;
 		}
 		out.push_back(std::move(r));

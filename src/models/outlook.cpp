@@ -73,18 +73,15 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 	if (features_node == nullptr || !features_node->is_array()) {
 		return payload;
 	}
-	for (const glz::generic& feat : features_node->get_array()) {
+	for (const Json& feat : features_node->get_array()) {
 		const Json* props = detail::lookup(feat, "properties");
 		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || geometry == nullptr) {
+		if (props == nullptr || !props->is_object() || geometry == nullptr) {
 			continue;
 		}
 		OutlookFeature of;
 		// SPC uses either `LABEL` or `label` or `dn` depending on product.
-		of.label = detail::json_string(*props, "LABEL");
-		if (of.label.empty()) {
-			of.label = detail::json_string(*props, "label");
-		}
+		of.label = detail::first_string(*props, {"LABEL", "label"});
 		if (of.label.empty()) {
 			of.label = label_from_dn(*props);
 			if (of.label.empty()) {
@@ -92,20 +89,14 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 			}
 		}
 		of.severity = severity_from_label(of.label);
-		of.issued_at = detail::as_spc_ts(*props, "ISSUE");
-		if (of.issued_at.empty()) {
-			of.issued_at = detail::as_spc_ts(*props, "issue");
+		if (of.severity == 0) {
+			continue;
 		}
-		of.valid_from = detail::as_spc_ts(*props, "VALID");
-		if (of.valid_from.empty()) {
-			of.valid_from = detail::as_spc_ts(*props, "valid");
-		}
-		of.valid_until = detail::as_spc_ts(*props, "EXPIRE");
-		if (of.valid_until.empty()) {
-			of.valid_until = detail::as_spc_ts(*props, "expire");
-		}
+		of.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
+		of.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
+		of.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
 		of.rings = detail::parse_rings(*geometry);
-		if (of.severity > 0 && !of.rings.empty()) {
+		if (!of.rings.empty()) {
 			payload.features.push_back(std::move(of));
 		}
 	}
@@ -125,30 +116,24 @@ ProbOutlookPayload detail::probabilistic_from_tree(const Json& root, std::int32_
 	if (features_node == nullptr || !features_node->is_array()) {
 		return payload;
 	}
-	for (const glz::generic& feat : features_node->get_array()) {
+	for (const Json& feat : features_node->get_array()) {
 		const Json* props = detail::lookup(feat, "properties");
 		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || geometry == nullptr) {
+		if (props == nullptr || !props->is_object() || geometry == nullptr) {
 			continue;
 		}
 		ProbOutlookFeature pf;
 		pf.hazard = hazard;
 		// Feeds publish either a percentage ("5") or a fraction ("0.05").
 		pf.probability = detail::normalized_probability(*props);
-		pf.issued_at = detail::as_spc_ts(*props, "ISSUE");
-		if (pf.issued_at.empty()) {
-			pf.issued_at = detail::as_spc_ts(*props, "issue");
+		if (pf.probability <= 0.0) {
+			continue;
 		}
-		pf.valid_from = detail::as_spc_ts(*props, "VALID");
-		if (pf.valid_from.empty()) {
-			pf.valid_from = detail::as_spc_ts(*props, "valid");
-		}
-		pf.valid_until = detail::as_spc_ts(*props, "EXPIRE");
-		if (pf.valid_until.empty()) {
-			pf.valid_until = detail::as_spc_ts(*props, "expire");
-		}
+		pf.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
+		pf.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
+		pf.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
 		pf.rings = detail::parse_rings(*geometry);
-		if (pf.probability > 0.0 && !pf.rings.empty()) {
+		if (!pf.rings.empty()) {
 			payload.features.push_back(std::move(pf));
 		}
 	}

@@ -35,14 +35,17 @@ void fill_message_from_body(Error& err, const std::string& body) {
 			} else if (d != eo.end() && d->second.is_array()) {
 				for (const glz::generic& item : d->second.get_array()) {
 					if (item.is_string() && !item.get<std::string>().empty()) {
-						err.detail += (err.detail.empty() ? "" : "; ") + item.get<std::string>();
+						if (!err.detail.empty()) {
+							err.detail += "; ";
+						}
+						err.detail += item.get<std::string>();
 					}
 				}
 			}
+			return;
 		}
-	} else {
-		err.message = body.substr(0, 256);
 	}
+	err.message = body.substr(0, 256);
 }
 
 } // namespace
