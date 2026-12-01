@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-01
+
 ### Fixed
 
 - A JSON number no `double` can hold, such as `1e999` or `1e-999`, reads as
