@@ -599,18 +599,26 @@ TEST(HttpClient, HttpsRedirectTestsNeedATlsServer) {
 
 TEST(HttpClient, AReplyThatIsNotHttpIsARetryableNetworkError) {
 	// libcurl gives these the error code of a refused redirect, but a faulty
-	// proxy or server can answer properly on the next attempt.
+	// proxy or server can answer properly on the next attempt. After a followed
+	// redirect, libcurl still reports that redirect's 302 as the status.
 	for (const std::string reply :
 		 {"not http\r\n\r\n", "HTTP/7.0 200 OK\r\nContent-Length: 2\r\n\r\n{}"}) {
-		LoopbackServer server{[reply](const LoopbackRequest&) { return reply; }};
+		LoopbackServer server{[reply](const LoopbackRequest& request) {
+			if (request.target == "/redirect") {
+				return http_response("302 Found", "", "Location: /garbled\r\n");
+			}
+			return reply;
+		}};
 		const HttpClient client;
 
-		const Result<HttpResponse> response = client.get(server.url("/garbled"));
+		for (const char* target : {"/garbled", "/redirect"}) {
+			const Result<HttpResponse> response = client.get(server.url(target));
 
-		ASSERT_FALSE(response) << reply;
-		EXPECT_EQ(response.error().code, ErrorCode::NetworkError)
-			<< reply << ": " << response.error().message;
-		EXPECT_TRUE(should_retry(response.error(), RetryPolicy{})) << reply;
+			ASSERT_FALSE(response) << target << " " << reply;
+			EXPECT_EQ(response.error().code, ErrorCode::NetworkError)
+				<< target << " " << reply << ": " << response.error().message;
+			EXPECT_TRUE(should_retry(response.error(), RetryPolicy{})) << target << " " << reply;
+		}
 	}
 }
 

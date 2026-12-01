@@ -86,24 +86,30 @@ bool is_https_url(std::string_view url) {
 	return url.size() >= 7 && curl_strnequal(url.data(), "https:/", 7) != 0;
 }
 
-/// Whether CURLE_UNSUPPORTED_PROTOCOL means no attempt can succeed: a refused
-/// redirect, whose reply was a 3xx, or https on a libcurl without TLS. libcurl
-/// also reports a reply that is not HTTP this way, and that can pass next time.
-bool is_unsupported_scheme(CURL* curl, std::string_view url) {
-	long status = 0;
-	if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) == CURLE_OK && status >= 300 &&
-		status <= 399) {
-		return true;
-	}
-	return is_https_url(url) &&
-		   (curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_SSL) == 0;
-}
-
 /// Whether `path` names its own HTTP(S) scheme, by the same rule as libcurl;
 /// otherwise a one-slash "https:/host" would be appended to a plaintext base.
 bool is_absolute_url(std::string_view path) {
 	return (path.size() >= 6 && curl_strnequal(path.data(), "http:/", 6) != 0) ||
 		   is_https_url(path);
+}
+
+/// Whether CURLE_UNSUPPORTED_PROTOCOL for a request to `url` means no attempt
+/// can succeed: a refused redirect, which leaves the effective URL at the
+/// refused target, or https on a libcurl without TLS. libcurl also reports a
+/// reply that is not HTTP this way, and that can pass next time. The status
+/// cannot tell them apart: it keeps the 3xx of any redirect followed before.
+bool is_unsupported_scheme(CURL* curl, std::string_view url) {
+	const char* effective = nullptr;
+	if (curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effective) != CURLE_OK ||
+		effective == nullptr) {
+		return true;
+	}
+	const std::string_view target{effective};
+	if (is_https_url(url) ? !is_https_url(target) : !is_absolute_url(target)) {
+		return true;
+	}
+	return is_https_url(target) &&
+		   (curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_SSL) == 0;
 }
 
 /// libcurl's process-wide state. Each client holds a shared reference, so the
