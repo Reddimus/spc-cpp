@@ -80,6 +80,17 @@ std::size_t write_body(char* data, std::size_t size, std::size_t count, void* us
 	return chunk;
 }
 
+/// Whether a request went out and the answer was neither HTTP nor a redirect.
+/// A refused redirect has a 3xx status, and a scheme libcurl lacks sends
+/// nothing.
+bool is_garbled_reply(CURL* curl) {
+	long status = 0;
+	long sent = 0;
+	return curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) == CURLE_OK &&
+		   curl_easy_getinfo(curl, CURLINFO_REQUEST_SIZE, &sent) == CURLE_OK && sent > 0 &&
+		   (status < 300 || status > 399);
+}
+
 /// Whether libcurl fetches `url` over TLS. It ignores the scheme's case and
 /// takes one to three slashes after it, so this matches the first slash only.
 bool is_https_url(std::string_view url) {
@@ -201,14 +212,16 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 			Error::invalid_request("response exceeded ClientConfig::max_response_bytes"));
 	}
 	if (sink.failed) {
-		return std::unexpected(Error::network("out of memory while reading the response"));
+		return std::unexpected(Error::parse("out of memory while reading the response"));
 	}
 	if (rc != CURLE_OK) {
 		std::string message =
 			connection.errors.front() != '\0' ? connection.errors.data() : curl_easy_strerror(rc);
 		// These fail the same way on every attempt, so they are not NetworkError,
-		// which with_retry repeats.
-		if (rc == CURLE_UNSUPPORTED_PROTOCOL || rc == CURLE_URL_MALFORMAT) {
+		// which with_retry repeats. libcurl also reports a reply that is not HTTP
+		// as an unsupported protocol, but that one can pass on another attempt.
+		if ((rc == CURLE_UNSUPPORTED_PROTOCOL && !is_garbled_reply(curl)) ||
+			rc == CURLE_URL_MALFORMAT) {
 			return std::unexpected(Error::invalid_request(std::move(message)));
 		}
 		if (rc == CURLE_TOO_MANY_REDIRECTS) {

@@ -45,7 +45,8 @@ public:
 	/// Requests left today. Returns 0 when `daily_limit` is 0 (no cap).
 	[[nodiscard]] std::int32_t daily_requests_remaining() const noexcept;
 
-	/// Refill the bucket and clear today's count.
+	/// Return to the starting state: `initial_tokens` in the bucket and no
+	/// requests counted today.
 	void reset() noexcept;
 
 	[[nodiscard]] const Config& config() const noexcept;

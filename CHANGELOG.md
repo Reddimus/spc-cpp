@@ -6,6 +6,25 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A JSON number no `double` can hold, such as `1e999` or `1e-999`, reads as
+  `null` instead of making every `parse_*` throw and every client call return
+  `ParseError`. The rest of the payload is kept, as it already was for the same
+  digits in a string (#74).
+- A GeoJSON ring with a malformed point, such as `null`, `["-98","38"]`, or
+  `[-98]`, is dropped instead of returned with that corner missing, which
+  described a different polygon. Esri rings already reject such points.
+- `HttpClient::get` returns a retryable `NetworkError` when a server's reply is
+  not HTTP (libcurl's "Received HTTP/0.9" or an unsupported HTTP version). It
+  used to return `InvalidRequest`, which is meant for refused redirects and
+  unsupported schemes, and was never retried.
+- `HttpClient::get` returns `ParseError`, as documented for allocation
+  failures, when it runs out of memory while reading a body. It used to return
+  a retryable `NetworkError`.
+- `RateLimiter::reset()` is documented as restoring `initial_tokens`, which is
+  what it does, rather than refilling the bucket.
+
 ## [0.4.15] - 2026-11-29
 
 ### Fixed

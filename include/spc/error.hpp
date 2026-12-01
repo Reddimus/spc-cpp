@@ -13,7 +13,7 @@ namespace spc {
 
 enum class ErrorCode {
 	Ok = 0,
-	/// Connection, TLS, or timeout failure.
+	/// Connection, TLS, or timeout failure, or a reply that is not HTTP.
 	NetworkError,
 	/// HTTP 429 or 503, or the SDK's own rate limit.
 	RateLimited,

@@ -42,6 +42,23 @@ TEST(RateLimit, InitialTokensAreClampedToTheBucketSize) {
 	EXPECT_EQ(limiter.available_tokens(), 2);
 }
 
+TEST(RateLimit, ResetRestoresTheStartingState) {
+	RateLimiter::Config config;
+	config.max_tokens = 3;
+	config.initial_tokens = 1;
+	config.refill_interval = std::chrono::hours{1};
+	config.daily_limit = 5;
+	RateLimiter limiter{config};
+	ASSERT_TRUE(limiter.try_acquire());
+	ASSERT_EQ(limiter.available_tokens(), 0);
+	ASSERT_EQ(limiter.daily_requests_remaining(), 4);
+
+	limiter.reset();
+
+	EXPECT_EQ(limiter.available_tokens(), 1); // initial_tokens, not a full bucket
+	EXPECT_EQ(limiter.daily_requests_remaining(), 5);
+}
+
 TEST(RateLimit, AZeroSizedBucketStillEarnsTokens) {
 	// A bucket that can never hold a token would make acquire() hang.
 	RateLimiter::Config config;

@@ -135,7 +135,7 @@ flowchart LR
 
 | Code | Meaning |
 | --- | --- |
-| `NetworkError` | Connection, TLS, or timeout failure after retries. |
+| `NetworkError` | Connection, TLS, or timeout failure, or a reply that is not HTTP, after retries. |
 | `RateLimited` | HTTP 429/503 after retries, or `ArchiveClient` wait limit (> 5 s) exceeded. |
 | `ServerError` | HTTP 5xx (other than 503), redirect loop, or non-converging ArcGIS paging. |
 | `InvalidRequest` | Invalid arguments, non-HTTP(S) URL, blocked HTTPS-to-HTTP redirect, HTTP 400, ArcGIS error, or payload > 64 MiB. |
