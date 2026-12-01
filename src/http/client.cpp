@@ -80,21 +80,23 @@ std::size_t write_body(char* data, std::size_t size, std::size_t count, void* us
 	return chunk;
 }
 
-/// Whether a request went out and the answer was neither HTTP nor a redirect.
-/// A refused redirect has a 3xx status, and a scheme libcurl lacks sends
-/// nothing.
-bool is_garbled_reply(CURL* curl) {
-	long status = 0;
-	long sent = 0;
-	return curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) == CURLE_OK &&
-		   curl_easy_getinfo(curl, CURLINFO_REQUEST_SIZE, &sent) == CURLE_OK && sent > 0 &&
-		   (status < 300 || status > 399);
-}
-
 /// Whether libcurl fetches `url` over TLS. It ignores the scheme's case and
 /// takes one to three slashes after it, so this matches the first slash only.
 bool is_https_url(std::string_view url) {
 	return url.size() >= 7 && curl_strnequal(url.data(), "https:/", 7) != 0;
+}
+
+/// Whether CURLE_UNSUPPORTED_PROTOCOL means no attempt can succeed: a refused
+/// redirect, whose reply was a 3xx, or https on a libcurl without TLS. libcurl
+/// also reports a reply that is not HTTP this way, and that can pass next time.
+bool is_unsupported_scheme(CURL* curl, std::string_view url) {
+	long status = 0;
+	if (curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status) == CURLE_OK && status >= 300 &&
+		status <= 399) {
+		return true;
+	}
+	return is_https_url(url) &&
+		   (curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_SSL) == 0;
 }
 
 /// Whether `path` names its own HTTP(S) scheme, by the same rule as libcurl;
@@ -218,9 +220,8 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 		std::string message =
 			connection.errors.front() != '\0' ? connection.errors.data() : curl_easy_strerror(rc);
 		// These fail the same way on every attempt, so they are not NetworkError,
-		// which with_retry repeats. libcurl also reports a reply that is not HTTP
-		// as an unsupported protocol, but that one can pass on another attempt.
-		if ((rc == CURLE_UNSUPPORTED_PROTOCOL && !is_garbled_reply(curl)) ||
+		// which with_retry repeats.
+		if ((rc == CURLE_UNSUPPORTED_PROTOCOL && is_unsupported_scheme(curl, url)) ||
 			rc == CURLE_URL_MALFORMAT) {
 			return std::unexpected(Error::invalid_request(std::move(message)));
 		}
