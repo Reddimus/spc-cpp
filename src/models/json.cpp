@@ -8,6 +8,7 @@
 #include <glaze/util/fast_float.hpp>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -208,13 +209,15 @@ std::vector<Polygon> parse_rings(const Json& geom) {
 		const glz::generic::array_t& ring_arr = ring.get_array();
 		r.reserve(ring_arr.size());
 		for (const glz::generic& pt : ring_arr) {
+			// Skipping a bad point would return a different polygon, so drop the ring.
 			if (!pt.is_array()) {
-				continue;
+				return {};
 			}
 			const glz::generic::array_t& pt_arr = pt.get_array();
-			if (pt_arr.size() >= 2 && pt_arr[0].is_number() && pt_arr[1].is_number()) {
-				r.push_back({pt_arr[0].get<double>(), pt_arr[1].get<double>()});
+			if (pt_arr.size() < 2 || !pt_arr[0].is_number() || !pt_arr[1].is_number()) {
+				return {};
 			}
+			r.push_back({pt_arr[0].get<double>(), pt_arr[1].get<double>()});
 		}
 		return r;
 	};
@@ -332,6 +335,52 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 	return out;
 }
 
+bool is_number_char(char c) {
+	return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E';
+}
+
+/// `body` with each number literal that no double holds (1e999, 1e-999)
+/// replaced by `null`, or nullopt when there is none. Text inside strings is
+/// left alone, and only tokens that are valid JSON numbers are replaced.
+std::optional<std::string> null_out_of_range_numbers(std::string_view body) {
+	std::string out;
+	std::size_t copied = 0;
+	std::size_t i = 0;
+	while (i < body.size()) {
+		if (body[i] == '"') {
+			for (++i; i < body.size() && body[i] != '"'; ++i) {
+				if (body[i] == '\\') {
+					++i;
+				}
+			}
+			++i;
+			continue;
+		}
+		if (body[i] != '-' && (body[i] < '0' || body[i] > '9')) {
+			++i;
+			continue;
+		}
+		std::size_t end = i + 1;
+		while (end < body.size() && is_number_char(body[end])) {
+			++end;
+		}
+		double value = 0.0;
+		const glz::fast_float::from_chars_result result = glz::fast_float::from_chars(
+			body.data() + i, body.data() + end, value, glz::fast_float::chars_format::json);
+		if (result.ec == std::errc::result_out_of_range && result.ptr == body.data() + end) {
+			out.append(body.substr(copied, i - copied));
+			out += "null";
+			copied = end;
+		}
+		i = end;
+	}
+	if (copied == 0) {
+		return std::nullopt;
+	}
+	out.append(body.substr(copied));
+	return out;
+}
+
 } // namespace
 
 std::vector<Polygon> parse_esri_rings(const Json& geom, const Json* reference) {
@@ -345,6 +394,18 @@ glz::expected<Json, std::string> parse_root(std::string_view body) {
 	constexpr JsonReadOptions options{{.null_terminated = false}};
 	const glz::error_ctx ec = glz::read<options>(root, body);
 	if (ec) {
+		// Glaze rejects a number no double holds, but it is valid JSON. Read it
+		// as null so one value is unreadable, as the same digits in a string
+		// are, instead of losing the whole body.
+		if (ec.ec == glz::error_code::parse_number_failure) {
+			if (const std::optional<std::string> nulled = null_out_of_range_numbers(body)) {
+				constexpr JsonReadOptions owned{{.null_terminated = true}};
+				Json rescued{};
+				if (!glz::read<owned>(rescued, *nulled)) {
+					return rescued;
+				}
+			}
+		}
 		std::string message = glz::format_error(ec, body);
 		// Embedded NULs must survive std::exception::what() and C-string logging.
 		if (message.find('\0') != std::string::npos) {

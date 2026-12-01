@@ -93,6 +93,25 @@ bool is_absolute_url(std::string_view path) {
 		   is_https_url(path);
 }
 
+/// Whether CURLE_UNSUPPORTED_PROTOCOL for a request to `url` means no attempt
+/// can succeed: a refused redirect, which leaves the effective URL at the
+/// refused target, or https on a libcurl without TLS. libcurl also reports a
+/// reply that is not HTTP this way, and that can pass next time. The status
+/// cannot tell them apart: it keeps the 3xx of any redirect followed before.
+bool is_unsupported_scheme(CURL* curl, std::string_view url) {
+	const char* effective = nullptr;
+	if (curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effective) != CURLE_OK ||
+		effective == nullptr) {
+		return true;
+	}
+	const std::string_view target{effective};
+	if (is_https_url(url) ? !is_https_url(target) : !is_absolute_url(target)) {
+		return true;
+	}
+	return is_https_url(target) &&
+		   (curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_SSL) == 0;
+}
+
 /// libcurl's process-wide state. Each client holds a shared reference, so the
 /// global cleanup runs only after the last handle is gone, whatever order
 /// static objects are destroyed in.
@@ -201,14 +220,15 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 			Error::invalid_request("response exceeded ClientConfig::max_response_bytes"));
 	}
 	if (sink.failed) {
-		return std::unexpected(Error::network("out of memory while reading the response"));
+		return std::unexpected(Error::parse("out of memory while reading the response"));
 	}
 	if (rc != CURLE_OK) {
 		std::string message =
 			connection.errors.front() != '\0' ? connection.errors.data() : curl_easy_strerror(rc);
 		// These fail the same way on every attempt, so they are not NetworkError,
 		// which with_retry repeats.
-		if (rc == CURLE_UNSUPPORTED_PROTOCOL || rc == CURLE_URL_MALFORMAT) {
+		if ((rc == CURLE_UNSUPPORTED_PROTOCOL && is_unsupported_scheme(curl, url)) ||
+			rc == CURLE_URL_MALFORMAT) {
 			return std::unexpected(Error::invalid_request(std::move(message)));
 		}
 		if (rc == CURLE_TOO_MANY_REDIRECTS) {

@@ -92,9 +92,7 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 		if (of.severity == 0) {
 			continue;
 		}
-		of.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
-		of.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
-		of.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
+		detail::read_outlook_times(*props, of);
 		of.rings = detail::parse_rings(*geometry);
 		if (!of.rings.empty()) {
 			payload.features.push_back(std::move(of));
@@ -129,9 +127,7 @@ ProbOutlookPayload detail::probabilistic_from_tree(const Json& root, std::int32_
 		if (pf.probability <= 0.0) {
 			continue;
 		}
-		pf.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
-		pf.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
-		pf.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
+		detail::read_outlook_times(*props, pf);
 		pf.rings = detail::parse_rings(*geometry);
 		if (!pf.rings.empty()) {
 			payload.features.push_back(std::move(pf));

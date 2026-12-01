@@ -90,9 +90,7 @@ FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t
 			}
 		}
 		f.severity = fire_severity_from_label(f.label);
-		f.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
-		f.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
-		f.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
+		detail::read_outlook_times(*props, f);
 		f.rings = geometry_parser.parse(*geometry);
 		if (!f.rings.empty() && (day <= 2 || f.probability > 0.0)) {
 			payload.features.push_back(std::move(f));

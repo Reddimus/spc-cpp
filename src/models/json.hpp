@@ -126,6 +126,15 @@ std::string first_string(const Json& obj, std::initializer_list<const char*> key
 /// The first non-empty SPC timestamp among `keys`, converted to ISO 8601.
 std::string first_timestamp(const Json& obj, std::initializer_list<const char*> keys);
 
+/// Set an outlook feature's issued_at, valid_from, and valid_until from SPC's
+/// ISSUE, VALID, and EXPIRE fields, so every product reads the same keys.
+template <class Feature>
+void read_outlook_times(const Json& fields, Feature& feature) {
+	feature.issued_at = first_timestamp(fields, {"ISSUE", "issue"});
+	feature.valid_from = first_timestamp(fields, {"VALID", "valid"});
+	feature.valid_until = first_timestamp(fields, {"EXPIRE", "expire"});
+}
+
 /// `value` as an int32, or nullopt when it is NaN, infinite, or out of range.
 /// A plain cast of such a value is undefined behavior.
 std::optional<std::int32_t> to_int32(double value) noexcept;

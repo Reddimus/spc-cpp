@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -296,18 +297,23 @@ TEST(Parser, PresentZeroProbabilityDoesNotFallThroughToDn) {
 }
 
 TEST(Parser, DegenerateGeoJsonRingsAreDropped) {
-	for (const char* geometry : {
-			 R"({"type":"Polygon","coordinates":[[]]})",
-			 R"({"type":"MultiPolygon","coordinates":[[[]]]})",
-			 R"({"type":"Polygon","coordinates":[42]})",
-			 R"({"type":"MultiPolygon","coordinates":[[42]]})",
-			 R"({"type":"Polygon","coordinates":[["x"]]})",
-			 R"({"type":"Polygon","coordinates":[[["x","y"],["a","b"]]]})",
-			 R"({"type":"Polygon","coordinates":[[[-98,34]]]})",
-			 R"({"type":"Polygon","coordinates":[[[-98,34],[-94,34]]]})",
-			 R"({"type":"Polygon","coordinates":[[[-98,34],[-98,34],[-98,34],[-98,34],[-98,34]]]})",
-			 R"({"type":"Polygon","coordinates":[[[-98,34],[-96,34],[-94,34],[-98,34]]]})",
-		 }) {
+	for (
+		const char* geometry : {
+			R"({"type":"Polygon","coordinates":[[]]})",
+			R"({"type":"MultiPolygon","coordinates":[[[]]]})",
+			R"({"type":"Polygon","coordinates":[42]})",
+			R"({"type":"MultiPolygon","coordinates":[[42]]})",
+			R"({"type":"Polygon","coordinates":[["x"]]})",
+			R"({"type":"Polygon","coordinates":[[["x","y"],["a","b"]]]})",
+			R"({"type":"Polygon","coordinates":[[[-98,34]]]})",
+			R"({"type":"Polygon","coordinates":[[[-98,34],[-94,34]]]})",
+			R"({"type":"Polygon","coordinates":[[[-98,34],[-98,34],[-98,34],[-98,34],[-98,34]]]})",
+			R"({"type":"Polygon","coordinates":[[[-98,34],[-96,34],[-94,34],[-98,34]]]})",
+			// One bad corner: skipping it would leave a different polygon.
+			R"({"type":"Polygon","coordinates":[[[-100,40],[-98,40],["-98","38"],[-100,38],[-100,40]]]})",
+			R"({"type":"Polygon","coordinates":[[[-100,40],[-98,40],null,[-100,38],[-100,40]]]})",
+			R"({"type":"Polygon","coordinates":[[[-100,40],[-98,40],[-98],[-100,38],[-100,40]]]})",
+		}) {
 		EXPECT_TRUE(
 			parse_categorical(geojson_feature(R"({"LABEL":"MRGL"})", geometry), 1).features.empty())
 			<< geometry;
@@ -387,15 +393,12 @@ TEST(Parser, CategoricalDnFallbackMapsSpcCodes) {
 		std::uint8_t severity;
 	};
 	for (const Case& c : {
-			 Case{R"({"dn":2})", "TSTM", 1},
-			 Case{R"({"dn":3})", "MRGL", 1},
-			 Case{R"({"dn":4})", "SLGT", 2},
-			 Case{R"({"dn":5})", "ENH", 3},
-			 Case{R"({"dn":6})", "MDT", 4},
-			 Case{R"({"dn":8})", "HIGH", 5},
-			 Case{R"({"dn":"5"})", "ENH", 3},
-			 Case{R"({"dn":"8"})", "HIGH", 5},
+			 Case{R"({"dn":2})", "TSTM", 1}, Case{R"({"dn":3})", "MRGL", 1},
+			 Case{R"({"dn":4})", "SLGT", 2}, Case{R"({"dn":5})", "ENH", 3},
+			 Case{R"({"dn":6})", "MDT", 4}, Case{R"({"dn":8})", "HIGH", 5},
+			 Case{R"({"dn":"5"})", "ENH", 3}, Case{R"({"dn":"8"})", "HIGH", 5},
 			 Case{R"({"dn":5,"label":"SLGT"})", "SLGT", 2},
+			 Case{R"({"dn":"SLGT"})", "SLGT", 2}, // a dn that is already a label
 		 }) {
 		const CategoricalOutlookPayload p =
 			parse_categorical(geojson_feature(c.props, kValidGeoJsonPolygon), 1);
@@ -451,6 +454,44 @@ TEST(Parser, StormReportPointAtOriginIsKept) {
 	for (std::size_t i = 0; i < expected.size(); ++i) {
 		EXPECT_DOUBLE_EQ(reports.reports[i].location.lon, expected[i].lon) << "feature " << i;
 		EXPECT_DOUBLE_EQ(reports.reports[i].location.lat, expected[i].lat) << "feature " << i;
+	}
+}
+
+TEST(Parser, OutOfRangeNumberLiteralsReadAsUnreadable) {
+	// 1e999 is valid JSON that no double holds. It reads like the string "1e999":
+	// that one value is unreadable, and the rest of the payload is kept.
+	const StormReportPayload reports = parse_storm_reports(R"({"features":[
+		{"properties":{"magf":1,"remark":"magf 1e999"},"geometry":null},
+		{"properties":{"magf":-1e999,"magnitude":"2.5"},"geometry":null},
+		{"properties":{"lon":-97.5,"lat":37.7},"geometry":{"type":"Point","coordinates":[1e999,0]}},
+		{"properties":{"lon":-97.5,"lat":37.7},"geometry":{"type":"Point","coordinates":[1e-999,37.5]}},
+		{"properties":{"magf":1e308},"geometry":{"type":"Point","coordinates":[1e-310,37.5]}}
+	]})");
+	ASSERT_EQ(reports.reports.size(), 5u);
+	EXPECT_DOUBLE_EQ(reports.reports[0].magnitude, 1.0);
+	EXPECT_EQ(reports.reports[0].remark, "magf 1e999");
+	EXPECT_DOUBLE_EQ(reports.reports[1].magnitude, 2.5);
+	EXPECT_DOUBLE_EQ(reports.reports[2].location.lon, -97.5);
+	EXPECT_DOUBLE_EQ(reports.reports[2].location.lat, 37.7);
+	EXPECT_DOUBLE_EQ(reports.reports[3].location.lon, -97.5);
+	EXPECT_DOUBLE_EQ(reports.reports[3].location.lat, 37.7);
+	EXPECT_DOUBLE_EQ(reports.reports[4].magnitude, 1e308);
+	EXPECT_DOUBLE_EQ(reports.reports[4].location.lon, 1e-310);
+
+	const std::string ring =
+		R"("geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]})";
+	const ProbOutlookPayload prob =
+		parse_probabilistic(R"({"features":[{"properties":{"LABEL":1e999},)" + ring +
+								R"(},{"properties":{"LABEL":"0.05"},)" + ring + "}]}",
+							1, "tornado");
+	ASSERT_EQ(prob.features.size(), 1u);
+	EXPECT_DOUBLE_EQ(prob.features[0].probability, 0.05);
+
+	// Malformed JSON still throws, with or without an out-of-range literal.
+	for (const std::string_view body : {R"({"features":[{"properties":{"magf":01e999}}]})",
+										R"({"features":[{"properties":{"magf":1e}}]})",
+										R"({"features":[{"properties":{"magf":1e999}}])"}) {
+		EXPECT_THROW((void)parse_storm_reports(body), std::runtime_error) << body;
 	}
 }
 

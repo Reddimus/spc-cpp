@@ -498,6 +498,22 @@ TEST(HttpClient, AnHttpsRequestRefusesARedirectToHttp) {
 	EXPECT_TRUE(plain.requests().empty()) << "the plaintext server was contacted";
 }
 
+TEST(HttpClient, VerifiesCertificatesByDefault) {
+	if (!curl_has_tls()) {
+		GTEST_SKIP() << "libcurl was built without TLS";
+	}
+	// Every other TLS test turns verification off for the self-signed
+	// certificate, so this is the one that fails if the default stops checking.
+	TlsLoopbackServer secure{
+		[](const LoopbackRequest&) { return http_response("200 OK", "unverified"); }};
+	const HttpClient client;
+
+	const Result<HttpResponse> response = client.get(secure.url("/"));
+
+	ASSERT_FALSE(response) << "a self-signed certificate was accepted";
+	EXPECT_TRUE(secure.requests().empty());
+}
+
 TEST(HttpClient, AnHttpsRequestFollowsHttpsRedirects) {
 	if (!curl_has_tls()) {
 		GTEST_SKIP() << "libcurl was built without TLS";
@@ -580,6 +596,31 @@ TEST(HttpClient, HttpsRedirectTestsNeedATlsServer) {
 }
 
 #endif // SPC_TEST_HAS_TLS_SERVER
+
+TEST(HttpClient, AReplyThatIsNotHttpIsARetryableNetworkError) {
+	// libcurl gives these the error code of a refused redirect, but a faulty
+	// proxy or server can answer properly on the next attempt. After a followed
+	// redirect, libcurl still reports that redirect's 302 as the status.
+	for (const std::string reply :
+		 {"not http\r\n\r\n", "HTTP/7.0 200 OK\r\nContent-Length: 2\r\n\r\n{}"}) {
+		LoopbackServer server{[reply](const LoopbackRequest& request) {
+			if (request.target == "/redirect") {
+				return http_response("302 Found", "", "Location: /garbled\r\n");
+			}
+			return reply;
+		}};
+		const HttpClient client;
+
+		for (const char* target : {"/garbled", "/redirect"}) {
+			const Result<HttpResponse> response = client.get(server.url(target));
+
+			ASSERT_FALSE(response) << target << " " << reply;
+			EXPECT_EQ(response.error().code, ErrorCode::NetworkError)
+				<< target << " " << reply << ": " << response.error().message;
+			EXPECT_TRUE(should_retry(response.error(), RetryPolicy{})) << target << " " << reply;
+		}
+	}
+}
 
 TEST(HttpClient, ARedirectLoopIsAServerErrorThatIsNotRetried) {
 	LoopbackServer server{[](const LoopbackRequest&) {

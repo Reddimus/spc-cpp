@@ -479,6 +479,39 @@ TEST(Models, WatchReadsEsriAttributesLikeGeoJsonProperties) {
 	}
 }
 
+TEST(Models, ArcGisParsersReadEitherFeatureShape) {
+	// Their headers promise Esri or GeoJSON; only the Esri form was exercised.
+	const char* const rings =
+		R"("geometry":{"rings":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]],"spatialReference":{"wkid":4326}})";
+	const char* const polygon =
+		R"("geometry":{"type":"Polygon","coordinates":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]]})";
+	for (const char* key : {"properties", "attributes"}) {
+		for (const char* geometry : {rings, polygon}) {
+			const auto body = [&](std::string_view fields) {
+				return std::string{R"({"features":[{")"} + key + R"(":)" + std::string{fields} +
+					   "," + geometry + "}]}";
+			};
+			const ConditionalIntensityPayload ci =
+				parse_conditional_intensity(body(R"({"LABEL":"CIG2"})"), 1, "tornado");
+			ASSERT_EQ(ci.features.size(), 1u) << key << " " << geometry;
+			EXPECT_EQ(ci.features[0].cig_level, 2) << key;
+			EXPECT_EQ(ci.features[0].rings.size(), 1u) << key << " " << geometry;
+
+			const FireWeatherPayload fire =
+				parse_fire_weather(body(R"({"dn":8})"), 1, FireWeatherLayer::Outlook);
+			ASSERT_EQ(fire.features.size(), 1u) << key << " " << geometry;
+			EXPECT_EQ(fire.features[0].label, "CRIT") << key;
+			EXPECT_EQ(fire.features[0].rings.size(), 1u) << key << " " << geometry;
+
+			const MesoscalePayload md =
+				parse_mesoscale_discussions(body(R"({"name":"MD 0746","folderpath":"x"})"));
+			ASSERT_EQ(md.discussions.size(), 1u) << key << " " << geometry;
+			EXPECT_EQ(md.discussions[0].name, "MD 0746") << key;
+			EXPECT_EQ(md.discussions[0].rings.size(), 1u) << key << " " << geometry;
+		}
+	}
+}
+
 TEST(Models, WatchNumbersThatAreNotFiniteIntegersBecomeZero) {
 	// A plain cast of inf or 1e300 to int32 is undefined behavior.
 	const WatchPayload p = parse_watches(R"({"features":[

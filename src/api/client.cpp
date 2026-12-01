@@ -58,8 +58,9 @@ struct LayerDescriptor {
 	std::string_view name;
 };
 
-// Layer ids and names as published on 2026-09-03; the live check in
-// tools/verify_arcgis_metadata.py compares them with NOAA's metadata.
+// Layer ids and names as published on 2026-09-03. They must match
+// tests/fixtures/arcgis_layers_2026-09-03.json, which
+// tools/verify_arcgis_metadata.py compares with NOAA's live metadata.
 constexpr std::array<LayerDescriptor, 38> kLayers{{
 	{LayerProduct::Categorical, 1, "", 1, "Day 1 Categorical Outlook"},
 	{LayerProduct::ConditionalIntensity, 1, "tornado", 2, "Day 1 Tornado Conditional Intensity"},

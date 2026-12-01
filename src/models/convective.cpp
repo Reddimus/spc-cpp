@@ -45,9 +45,7 @@ Day48OutlookPayload detail::day4_8_from_tree(const Json& root, std::int32_t day,
 		f.day = day;
 		f.label = detail::first_string(*props, {"LABEL", "label"});
 		f.probability = detail::normalized_probability(*props);
-		f.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
-		f.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
-		f.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
+		detail::read_outlook_times(*props, f);
 		f.rings = geometry_parser.parse(*geometry);
 		if (f.probability > 0.0 && !f.rings.empty()) {
 			payload.features.push_back(std::move(f));
@@ -83,9 +81,7 @@ detail::conditional_intensity_from_tree(const Json& root, std::int32_t day, std:
 			continue;
 		}
 		f.cig_level = cig_severity_from_label(f.label);
-		f.issued_at = detail::first_timestamp(*props, {"ISSUE", "issue"});
-		f.valid_from = detail::first_timestamp(*props, {"VALID", "valid"});
-		f.valid_until = detail::first_timestamp(*props, {"EXPIRE", "expire"});
+		detail::read_outlook_times(*props, f);
 		f.rings = geometry_parser.parse(*geometry);
 		if (!f.rings.empty()) {
 			payload.features.push_back(std::move(f));
