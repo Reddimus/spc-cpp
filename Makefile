@@ -1,15 +1,21 @@
 # Shortcuts over CMake. `make help` lists the targets.
 
 BUILD_DIR := build
+TIDY_DIR := build-tidy
 CMAKE := cmake
 NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 SOURCES = find src include tests examples benchmarks \( -name '*.cpp' -o -name '*.hpp' \) -print0
 # The version bundled by the markdownlint-cli2-action pin in ci.yml, so local
 # and CI lint agree. Change both together.
 MARKDOWNLINT := npx --yes markdownlint-cli2@0.24.2
+# CI formats with clang-format 18, and other major versions format some lines
+# differently, so lint and format refuse to run with another one.
+CLANG_FORMAT := clang-format
+CHECK_CLANG_FORMAT = $(CLANG_FORMAT) --version 2>/dev/null | grep -q 'version 18\.' || \
+	{ echo "make lint and make format need clang-format 18; see CONTRIBUTING.md"; exit 1; }
 
 .PHONY: all build debug configure configure-debug test test-consumers fixtures-check lint \
-	lint-md format format-md tidy bench coverage pre-commit install-hooks clean help
+	test-tools lint-md format format-md tidy bench coverage pre-commit install-hooks clean help
 
 all: build
 
@@ -35,9 +41,12 @@ fixtures-check:
 	@python3 tools/verify_fixture_checksums.py
 
 lint:
-	@command -v clang-format >/dev/null || { echo "clang-format is not installed"; exit 1; }
-	@$(SOURCES) | xargs -0 clang-format --dry-run --Werror
+	@$(CHECK_CLANG_FORMAT)
+	@$(SOURCES) | xargs -0 $(CLANG_FORMAT) --dry-run --Werror
 	@python3 tools/cpp_auto_audit.py
+
+# Tests for the scripts in tools/, kept out of lint so the commit hook is fast.
+test-tools:
 	@python3 tools/test_install_hooks.py
 	@python3 tools/test_cpp_auto_audit.py
 
@@ -45,17 +54,17 @@ lint-md:
 	$(MARKDOWNLINT) "**/*.md"
 
 format:
-	@command -v clang-format >/dev/null || { echo "clang-format is not installed"; exit 1; }
-	@$(SOURCES) | xargs -0 clang-format -i
+	@$(CHECK_CLANG_FORMAT)
+	@$(SOURCES) | xargs -0 $(CLANG_FORMAT) -i
 
 format-md:
 	$(MARKDOWNLINT) --fix "**/*.md"
 
-# Compile the libraries with clang-tidy. On macOS, see CONTRIBUTING.md.
+# Compile the libraries with clang-tidy 18. CONTRIBUTING.md shows how on macOS.
 tidy:
-	@$(CMAKE) -S . -B build-tidy -DCMAKE_BUILD_TYPE=Debug -DSPC_ENABLE_CLANG_TIDY=ON \
+	@$(CMAKE) -S . -B $(TIDY_DIR) -DCMAKE_BUILD_TYPE=Debug -DSPC_ENABLE_CLANG_TIDY=ON \
 		-DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF $(CMAKE_ARGS)
-	@$(CMAKE) --build build-tidy -j$(NPROC)
+	@$(CMAKE) --build $(TIDY_DIR) -j$(NPROC)
 
 # Release build in build-bench, without tests and examples.
 bench:
@@ -100,7 +109,8 @@ help:
 	@echo "make build           Release build (CMAKE_ARGS=... adds CMake options)"
 	@echo "make debug           Debug build"
 	@echo "make test            Build, then run the unit tests"
-	@echo "make lint            clang-format check and the auto audit"
+	@echo "make lint            clang-format 18 check and the auto audit"
+	@echo "make test-tools      Test the scripts in tools/"
 	@echo "make lint-md         Markdown lint"
 	@echo "make fixtures-check  Verify tests/fixtures/SHA256SUMS"
 	@echo "make test-consumers  Build installed and FetchContent consumers"

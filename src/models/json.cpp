@@ -277,15 +277,11 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 	// `{}` or all-null members name no reference: the collection's applies, or
 	// none. One that names anything, even an unsupported `wkt`, is checked.
 	const auto names_reference = [](const Json* candidate) {
-		if (candidate == nullptr || !candidate->is_object()) {
-			return false;
-		}
-		for (const auto& [key, value] : candidate->get_object()) {
-			if (!value.is_null()) {
-				return true;
-			}
-		}
-		return false;
+		return candidate != nullptr && candidate->is_object() &&
+			   std::ranges::any_of(candidate->get_object(),
+								   [](const glz::generic::object_t::value_type& member) {
+									   return !member.second.is_null();
+								   });
 	};
 	if (!names_reference(reference)) {
 		reference = nullptr;

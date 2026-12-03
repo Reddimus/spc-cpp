@@ -594,6 +594,12 @@ TEST(Models, EmptyGeometrySpatialReferenceDefersToTheCollection) {
 		ASSERT_EQ(p.features.size(), 1u) << local;
 		EXPECT_EQ(p.features[0].rings[0][1].lon, 1.0) << local;
 	}
+	// A collection's `{}` likewise names nothing, like no reference at all.
+	const Day48OutlookPayload unreferenced = parse_day4_8(
+		R"({"spatialReference":{},"features":[{"attributes":{"dn":15},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}]})",
+		4);
+	ASSERT_EQ(unreferenced.features.size(), 1u);
+	EXPECT_EQ(unreferenced.features[0].rings[0][1].lon, 1.0);
 	// One that names something we can't read still fails.
 	EXPECT_THROW(
 		(void)parse_day4_8(

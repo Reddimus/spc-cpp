@@ -21,8 +21,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Day 4-8 and Day 3-8 fire-weather areas without a probability are skipped
   before their geometry is read, so a malformed one no longer fails the whole
   payload or spends its projection budget.
-- An Esri geometry's `spatialReference` of `{}` or all-null values defers to
-  the collection's instead of failing as unsupported.
+- An Esri `spatialReference` of `{}` or all-null values names no reference: a
+  geometry's defers to the collection's, and a collection's reads as degrees
+  like a missing one. Both used to fail as unsupported.
 - Upper-case `DN`, as the static SPC feeds spell it, is read wherever `dn` is.
 - A storm report with no Point and only one of the `lon`/`lat` properties gets
   no location, (0, 0), instead of a made-up point such as (lon, 0).
@@ -31,10 +32,25 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   out of memory. Both used to be a retryable `NetworkError`, so the same
   request was sent again with backoff.
 
+### Changed
+
+- Glaze, GoogleTest, and Google Benchmark are fetched as release archives
+  pinned by SHA-256, so a moved tag cannot change what builds.
+- The vcpkg baseline is the 2026.10.16 release, which builds curl 8.23.0 on
+  Windows.
+- `make lint` and `make format` require clang-format 18, the version CI uses.
+  The tests for `tools/` moved from `make lint` to `make test-tools`, so the
+  commit hook takes a fraction of a second.
+
 ### Documentation
 
 - `ClientConfig::max_response_bytes` notes that parsing briefly needs about 10
   times the body in memory for SPC and IEM data.
+- CONTRIBUTING runs `make tidy` in an Ubuntu container on macOS, since LLVM 18
+  no longer builds against current macOS SDKs, and its layout diagram shows
+  where Glaze is linked.
+- The products GIF lists hail and wind reports as one legend entry; they were
+  two entries drawn in the same colour.
 
 ## [0.4.16] - 2026-12-01
 
