@@ -1,0 +1,50 @@
+name: Live feeds
+
+# SPC, NOAA, and IEM can change their data without notice, and the unit tests
+# only read saved copies. This runs the ArcGIS layer check and the examples
+# against the live services once a day, so a change fails here first.
+on:
+  schedule:
+    - cron: '23 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libcurl4-openssl-dev libssl-dev
+      - name: Build the examples
+        run: make build CMAKE_ARGS="-DSPC_BUILD_TESTS=OFF"
+      # Three tries each, two minutes apart: a short outage passes, a lasting
+      # change fails.
+      - name: Check the live services
+        run: |
+          retry() {
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              if [ "$attempt" -lt 3 ]; then sleep 120; fi
+            done
+            return 1
+          }
+          failed=""
+          retry python3 tools/verify_arcgis_metadata.py || failed="layer-check"
+          for example in static_feed arcgis fire_weather archive watches; do
+            echo "::group::$example"
+            retry "build/examples/example_$example" || failed="$failed $example"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed: $failed"
+            exit 1
+          fi

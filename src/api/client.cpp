@@ -58,8 +58,8 @@ struct LayerDescriptor {
 	std::string_view name;
 };
 
-// Layer ids and names as published on 2026-09-03. They must match
-// tests/fixtures/arcgis_layers_2026-09-03.json, which
+// Layer ids and names as published on 2026-09-03. A routing test checks every
+// query against tests/fixtures/arcgis_layers_2026-09-03.json, which
 // tools/verify_arcgis_metadata.py compares with NOAA's live metadata.
 constexpr std::array<LayerDescriptor, 38> kLayers{{
 	{LayerProduct::Categorical, 1, "", 1, "Day 1 Categorical Outlook"},
@@ -554,10 +554,11 @@ Result<CategoricalOutlookPayload> ArcGISClient::query_categorical(std::int32_t d
 	seed.day_offset = day;
 	CallBudget budget = impl_->call_budget();
 	// Request GeoJSON to match parse_categorical().
-	return impl_->paged_into(
-		product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget, std::move(seed),
-		&CategoricalOutlookPayload::features,
-		[day](const Json& root) { return detail::categorical_from_tree(root, day); });
+	return impl_->paged_into(product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget,
+							 std::move(seed), &CategoricalOutlookPayload::features,
+							 [day, projection = &budget.projection()](const Json& root) {
+								 return detail::categorical_from_tree(root, day, projection);
+							 });
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -573,11 +574,12 @@ Result<ProbOutlookPayload> ArcGISClient::query_probabilistic(std::int32_t day,
 	seed.day_offset = day;
 	seed.hazard = normalized;
 	CallBudget budget = impl_->call_budget();
-	return impl_->paged_into(product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget,
-							 std::move(seed), &ProbOutlookPayload::features,
-							 [day, normalized](const Json& root) {
-								 return detail::probabilistic_from_tree(root, day, normalized);
-							 });
+	return impl_->paged_into(
+		product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget, std::move(seed),
+		&ProbOutlookPayload::features,
+		[day, normalized, projection = &budget.projection()](const Json& root) {
+			return detail::probabilistic_from_tree(root, day, normalized, projection);
+		});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }

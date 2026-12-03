@@ -3,6 +3,7 @@
 /// transport. No network access.
 
 #include "api/call_budget.hpp"
+#include "models/json.hpp"
 #include "spc/api.hpp"
 #include "spc/pagination.hpp"
 #include "spc/retry.hpp"
@@ -14,8 +15,10 @@
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <functional>
 #include <gtest/gtest.h>
 #include <limits>
+#include <map>
 #include <memory>
 #include <new>
 #include <string>
@@ -139,14 +142,16 @@ ErrorCode outcome_of(const Call& call) {
 /// An Esri page of `count` Web Mercator features. Each ring has one diagonal
 /// edge that projection subdivides into 3,800 steps, so a feature costs 3,799
 /// of the one million added points a payload may hold.
-std::string mercator_page(std::size_t count, bool truncated) {
+std::string mercator_page(std::size_t count, bool truncated, std::string_view label = "15") {
 	std::string features;
 	for (std::size_t i = 0; i < count; ++i) {
 		if (i != 0) {
 			features += ',';
 		}
+		features += R"({"attributes":{"dn":15,"LABEL":")";
+		features += label;
 		features +=
-			R"({"attributes":{"dn":15,"LABEL":"15","name":"Risk"},"geometry":{"rings":[[[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],[-19000000,-19000000]]]}})";
+			R"(","name":"Risk"},"geometry":{"rings":[[[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],[-19000000,-19000000]]]}})";
 	}
 	return std::format(
 		R"({{"spatialReference":{{"wkid":3857}},"features":[{}],"exceededTransferLimit":{}}})",
@@ -192,62 +197,80 @@ TEST(StaticFeedClientRouting, RejectsUnsupportedProductsBeforeNetworkAccess) {
 	EXPECT_TRUE(transport->requests.empty());
 }
 
-TEST(ArcGISClientRouting, UsesEveryPublishedConvectiveLayerType) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(4, empty_feature_collection());
-	ArcGISClient client{transport};
+using LayerUrls = std::map<std::string, std::string, std::less<>>;
 
-	ASSERT_TRUE(client.query_categorical(3));
-	ASSERT_TRUE(client.query_probabilistic(2, "tornado"));
-	ASSERT_TRUE(client.query_conditional_intensity(3, "severe"));
-	ASSERT_TRUE(client.query_day4_8(8));
-
-	ASSERT_EQ(transport->requests.size(), 4u);
-	EXPECT_NE(transport->requests[0].find("/17/query?"), std::string::npos);
-	EXPECT_NE(transport->requests[1].find("/11/query?"), std::string::npos);
-	EXPECT_NE(transport->requests[2].find("/18/query?"), std::string::npos);
-	EXPECT_NE(transport->requests[3].find("/25/query?"), std::string::npos);
+// The query URL of every layer in the checked-in layer contract, keyed by
+// "<service>/<layer name>". tools/verify_arcgis_metadata.py checks that file
+// against NOAA's live metadata, so routing follows the live layer table.
+LayerUrls contract_layer_urls() {
+	LayerUrls urls;
+	const glz::expected<detail::Json, std::string> root =
+		detail::parse_root(test::read_fixture("arcgis_layers_2026-09-03.json"));
+	const detail::Json* services = root ? detail::lookup(*root, "services") : nullptr;
+	if (services == nullptr || !services->is_array()) {
+		ADD_FAILURE() << "the layer contract has no services array";
+		return urls;
+	}
+	for (const detail::Json& service : services->get_array()) {
+		const std::string url = detail::json_string(service, "url");
+		const std::string base = url.substr(0, url.find('?'));
+		for (const detail::Json& layer : detail::lookup(service, "layers")->get_array()) {
+			const glz::generic::array_t& fields = layer.get_array();
+			urls[detail::json_string(service, "name") + "/" + fields[1].get<std::string>()] =
+				std::format("{}/{}/query?", base, fields[0].get<double>());
+		}
+	}
+	return urls;
 }
 
-TEST(ArcGISClientRouting, CoversThePublishedOutlookLayerTable) {
-	struct Case {
-		std::int32_t day;
-		std::string hazard;
-		std::int32_t layer;
-	};
-	const std::vector<Case> probability_cases = {
-		{1, "tornado", 3}, {1, "hail", 5},	{1, "wind", 7},	   {2, "tornado", 11},
-		{2, "hail", 13},   {2, "wind", 15}, {3, "severe", 19},
-	};
-	const std::vector<Case> conditional_cases = {
-		{1, "tornado", 2}, {1, "hail", 4},	{1, "wind", 6},	   {2, "tornado", 10},
-		{2, "hail", 12},   {2, "wind", 14}, {3, "severe", 18},
-	};
+TEST(ArcGISClientRouting, EveryQueryUsesTheLayerTheContractNames) {
+	const LayerUrls layers = contract_layer_urls();
 	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(22, empty_feature_collection());
-	ArcGISClient client{transport};
+	transport->responses.assign(64, empty_feature_collection());
+	const ArcGISClient client{transport};
+	std::vector<std::string> expected;
 
 	for (std::int32_t day = 1; day <= 3; ++day) {
 		ASSERT_TRUE(client.query_categorical(day));
+		expected.push_back(std::format("outlooks/Day {} Categorical Outlook", day));
 	}
-	for (const Case& test_case : probability_cases) {
-		ASSERT_TRUE(client.query_probabilistic(test_case.day, test_case.hazard));
+	const std::vector<std::pair<std::string_view, std::string_view>> hazards = {
+		{"tornado", "Tornado"}, {"hail", "Hail"}, {"wind", "Wind"}};
+	for (std::int32_t day = 1; day <= 2; ++day) {
+		for (const auto& [hazard, title] : hazards) {
+			ASSERT_TRUE(client.query_probabilistic(day, hazard));
+			expected.push_back(std::format("outlooks/Day {} Probabilistic {} Outlook", day, title));
+			ASSERT_TRUE(client.query_conditional_intensity(day, hazard));
+			expected.push_back(std::format("outlooks/Day {} {} Conditional Intensity", day, title));
+		}
 	}
-	for (const Case& test_case : conditional_cases) {
-		ASSERT_TRUE(client.query_conditional_intensity(test_case.day, test_case.hazard));
-	}
+	ASSERT_TRUE(client.query_probabilistic(3, "severe"));
+	expected.emplace_back("outlooks/Day 3 Probabilistic Outlook");
+	ASSERT_TRUE(client.query_conditional_intensity(3, "severe"));
+	expected.emplace_back("outlooks/Day 3 Severe Conditional Intensity");
 	for (std::int32_t day = 4; day <= 8; ++day) {
 		ASSERT_TRUE(client.query_day4_8(day));
+		expected.push_back(std::format("outlooks/Day {} Probabilistic Outlook", day));
 	}
+	for (std::int32_t day = 1; day <= 8; ++day) {
+		ASSERT_TRUE(client.query_fire_weather(day));
+		if (day <= 2) {
+			expected.push_back(std::format("fire-weather/Day {} Outlook", day));
+			expected.push_back(std::format("fire-weather/Day {} Outlook Dry Thunderstorm", day));
+		} else {
+			expected.push_back(std::format("fire-weather/Day {} Dry Thunderstorm", day));
+			expected.push_back(std::format("fire-weather/Day {} Winds and Low Humidity", day));
+		}
+	}
+	ASSERT_TRUE(client.query_active_md());
+	expected.emplace_back("mesoscale-discussions/SPC Mesoscale Discussion");
 
-	const std::vector<std::int32_t> expected_layers = {
-		1, 9, 17, 3, 5, 7, 11, 13, 15, 19, 2, 4, 6, 10, 12, 14, 18, 21, 22, 23, 24, 25,
-	};
-	ASSERT_EQ(transport->requests.size(), expected_layers.size());
-	for (std::size_t index = 0; index < expected_layers.size(); ++index) {
-		EXPECT_NE(transport->requests[index].find("/" + std::to_string(expected_layers[index]) +
-												  "/query?"),
-				  std::string::npos);
+	ASSERT_EQ(transport->requests.size(), expected.size());
+	for (std::size_t index = 0; index < expected.size(); ++index) {
+		const LayerUrls::const_iterator layer = layers.find(expected[index]);
+		ASSERT_NE(layer, layers.end()) << "no layer named " << expected[index];
+		EXPECT_TRUE(transport->requests[index].starts_with(layer->second))
+			<< expected[index] << ": " << transport->requests[index];
 	}
 }
 
@@ -263,29 +286,6 @@ TEST(ArcGISClientRouting, CombinesBothPublishedFireWeatherLayers) {
 	EXPECT_NE(transport->requests[1].find("/8/query?"), std::string::npos);
 	EXPECT_NE(transport->requests[0].find("outSR=4326"), std::string::npos);
 	EXPECT_NE(transport->requests[1].find("outSR=4326"), std::string::npos);
-}
-
-TEST(ArcGISClientRouting, TypedQueriesUseTheirOwnMapServers) {
-	// Layer ids alone still match when a query goes to the wrong MapServer.
-	const std::string services = "https://mapservices.weather.noaa.gov/vector/rest/services/";
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(5, empty_feature_collection());
-	ArcGISClient client{transport};
-
-	ASSERT_TRUE(client.query_categorical(1));
-	ASSERT_TRUE(client.query_fire_weather(1));
-	ASSERT_TRUE(client.query_active_md());
-	ASSERT_TRUE(client.query_day4_8(4));
-
-	ASSERT_EQ(transport->requests.size(), 5u);
-	EXPECT_TRUE(transport->requests[0].starts_with(services + "outlooks/SPC_wx_outlks/MapServer/"));
-	EXPECT_TRUE(
-		transport->requests[1].starts_with(services + "fire_weather/SPC_firewx/MapServer/"));
-	EXPECT_TRUE(
-		transport->requests[2].starts_with(services + "fire_weather/SPC_firewx/MapServer/"));
-	EXPECT_TRUE(transport->requests[3].starts_with(
-		services + "outlooks/spc_mesoscale_discussion/MapServer/0/query?"));
-	EXPECT_TRUE(transport->requests[4].starts_with(services + "outlooks/SPC_wx_outlks/MapServer/"));
 }
 
 TEST(StaticFeedRouting, EachProductUsesItsPublishedFile) {
@@ -324,26 +324,6 @@ TEST(ArcGISClientRouting, PreservesLabelsFromBothDayOneFireProducts) {
 	EXPECT_EQ(result->features[0].layer, FireWeatherLayer::Outlook);
 	EXPECT_EQ(result->features[1].label, "IDRT");
 	EXPECT_EQ(result->features[1].layer, FireWeatherLayer::DryThunderstorm);
-}
-
-TEST(ArcGISClientRouting, CoversEveryPublishedFireWeatherFeatureLayer) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(16, empty_feature_collection());
-	ArcGISClient client{transport};
-
-	for (std::int32_t day = 1; day <= 8; ++day) {
-		ASSERT_TRUE(client.query_fire_weather(day));
-	}
-
-	const std::vector<std::int32_t> expected_layers = {
-		1, 2, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19, 20, 22, 23,
-	};
-	ASSERT_EQ(transport->requests.size(), expected_layers.size());
-	for (std::size_t index = 0; index < expected_layers.size(); ++index) {
-		EXPECT_NE(transport->requests[index].find("/" + std::to_string(expected_layers[index]) +
-												  "/query?"),
-				  std::string::npos);
-	}
 }
 
 TEST(ArcGISClientRouting, FireWeatherIsAllOrNothingAcrossItsTwoMergedLayers) {
@@ -631,8 +611,16 @@ TEST(ArcGISClientLimits, ProjectionBudgetSpansEveryPageOfOneCall) {
 	struct Case {
 		std::string_view name;
 		ErrorCode (*run)(const ArcGISClient&);
+		std::string_view label = "15";
 	};
 	const std::vector<Case> cases = {
+		{"query_categorical",
+		 [](const ArcGISClient& c) { return outcome_of([&c] { return c.query_categorical(1); }); },
+		 "SLGT"},
+		{"query_probabilistic",
+		 [](const ArcGISClient& c) {
+			 return outcome_of([&c] { return c.query_probabilistic(1, "hail"); });
+		 }},
 		{"query_day4_8",
 		 [](const ArcGISClient& c) { return outcome_of([&c] { return c.query_day4_8(4); }); }},
 		{"query_conditional_intensity",
@@ -644,12 +632,12 @@ TEST(ArcGISClientLimits, ProjectionBudgetSpansEveryPageOfOneCall) {
 	};
 	for (const Case& test_case : cases) {
 		std::shared_ptr<RecordingTransport> one_page = std::make_shared<RecordingTransport>();
-		one_page->responses = {{200, mercator_page(300, false), {}}};
+		one_page->responses = {{200, mercator_page(300, false, test_case.label), {}}};
 		EXPECT_EQ(test_case.run(ArcGISClient{one_page}), ErrorCode::ParseError) << test_case.name;
 
 		std::shared_ptr<RecordingTransport> two_pages = std::make_shared<RecordingTransport>();
-		two_pages->responses = {{200, mercator_page(150, true), {}},
-								{200, mercator_page(150, false), {}}};
+		two_pages->responses = {{200, mercator_page(150, true, test_case.label), {}},
+								{200, mercator_page(150, false, test_case.label), {}}};
 		EXPECT_EQ(test_case.run(ArcGISClient{two_pages}), ErrorCode::ParseError) << test_case.name;
 		EXPECT_EQ(two_pages->requests.size(), 2u) << test_case.name;
 	}

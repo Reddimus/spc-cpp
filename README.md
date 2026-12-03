@@ -66,7 +66,7 @@ flowchart LR
 | Storm reports between two times | `ArchiveClient::storm_reports(start, end, office)` |
 
 - `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
-- `StaticFeedClient::day_categorical`, `day_probabilistic`, and `day4_8` fetch the same outlooks from SPC's GeoJSON files as a fallback.
+- `StaticFeedClient::day_categorical`, `day_probabilistic`, and `day4_8` fetch the same outlooks from SPC's GeoJSON files as a fallback. SPC's Day 4-8 files can lag a day behind ArcGIS, so check `issued_at` there.
 - `ArchiveClient` enforces a polite IEM limit (burst of 2 requests, then 1 per second); share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
 
 ## Install and build

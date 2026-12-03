@@ -7,8 +7,9 @@ on:
   workflow_dispatch:
 
 # Jobs build third-party code fetched at configure time, so none of them gets a
-# writable token, and checkouts don't leave theirs in .git/config. They use the runner image's CMake; Ubuntu's packaged 3.28 is
-# older than the 3.31 Glaze requires.
+# writable token, and checkouts don't leave theirs in .git/config. They use the
+# runner image's CMake; Ubuntu's packaged 3.28 is older than the 3.31 Glaze
+# requires.
 permissions:
   contents: read
 
@@ -250,9 +251,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The Makefile pins the markdownlint-cli2 version this action bundles.
-      # Update MARKDOWNLINT there when this pin changes.
       - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+      # `make lint-md` runs the markdownlint-cli2 this action bundles, so a
+      # Dependabot bump of the action fails here until the Makefile matches.
+      - name: Check the Makefile pins the same markdownlint-cli2
+        run: |
+          action=$(sed -n 's/.*markdownlint-cli2-action@\([0-9a-f]\{40\}\).*/\1/p' .github/workflows/ci.yml)
+          bundled=$(curl -fsSL "https://raw.githubusercontent.com/DavidAnson/markdownlint-cli2-action/$action/package.json" |
+            jq -r '.dependencies["markdownlint-cli2"]')
+          grep -q "markdownlint-cli2@$bundled\$" Makefile ||
+            { echo "::error::Set MARKDOWNLINT in the Makefile to markdownlint-cli2@$bundled"; exit 1; }
 
   sanitizer:
     runs-on: ubuntu-24.04
