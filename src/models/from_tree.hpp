@@ -25,10 +25,12 @@
 
 namespace spc::detail {
 
-CategoricalOutlookPayload categorical_from_tree(const Json& root, std::int32_t day_offset);
+CategoricalOutlookPayload categorical_from_tree(const Json& root, std::int32_t day_offset,
+												ProjectionBudget* budget = nullptr);
 
 ProbOutlookPayload probabilistic_from_tree(const Json& root, std::int32_t day_offset,
-										   std::string_view hazard);
+										   std::string_view hazard,
+										   ProjectionBudget* budget = nullptr);
 
 Day48OutlookPayload day4_8_from_tree(const Json& root, std::int32_t day,
 									 ProjectionBudget* budget = nullptr);

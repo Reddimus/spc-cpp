@@ -66,14 +66,15 @@ std::uint8_t severity_from_label(std::string_view label) noexcept {
 	return 0;
 }
 
-CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::int32_t day_offset) {
+CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::int32_t day_offset,
+														detail::ProjectionBudget* budget) {
 	CategoricalOutlookPayload payload;
 	payload.day_offset = day_offset;
 	const Json* features_node = detail::lookup(root, "features");
 	if (features_node == nullptr || !features_node->is_array()) {
 		return payload;
 	}
-	detail::PayloadGeometryParser geometry_parser(root);
+	detail::PayloadGeometryParser geometry_parser(root, budget);
 	for (const Json& feat : features_node->get_array()) {
 		const Json* props = detail::feature_fields(feat);
 		const Json* geometry = detail::lookup(feat, "geometry");
@@ -107,7 +108,8 @@ CategoricalOutlookPayload parse_categorical(std::string_view body, std::int32_t 
 }
 
 ProbOutlookPayload detail::probabilistic_from_tree(const Json& root, std::int32_t day_offset,
-												   std::string_view hazard) {
+												   std::string_view hazard,
+												   detail::ProjectionBudget* budget) {
 	ProbOutlookPayload payload;
 	payload.day_offset = day_offset;
 	payload.hazard = hazard;
@@ -115,7 +117,7 @@ ProbOutlookPayload detail::probabilistic_from_tree(const Json& root, std::int32_
 	if (features_node == nullptr || !features_node->is_array()) {
 		return payload;
 	}
-	detail::PayloadGeometryParser geometry_parser(root);
+	detail::PayloadGeometryParser geometry_parser(root, budget);
 	for (const Json& feat : features_node->get_array()) {
 		const Json* props = detail::feature_fields(feat);
 		const Json* geometry = detail::lookup(feat, "geometry");
