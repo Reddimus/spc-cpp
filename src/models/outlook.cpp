@@ -20,7 +20,7 @@ namespace {
 /// NOAA SPC categorical dn band codes (from SPC_wx_outlks MapServer renderer;
 /// 7 is unused).
 std::string label_from_dn(const Json& props) {
-	const double dn = detail::json_number_or_numeric_string(props, "dn");
+	const double dn = detail::dn_value(props).value_or(0.0);
 	if (dn == 2.0) {
 		return "TSTM";
 	}
@@ -73,10 +73,11 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 	if (features_node == nullptr || !features_node->is_array()) {
 		return payload;
 	}
+	detail::PayloadGeometryParser geometry_parser(root);
 	for (const Json& feat : features_node->get_array()) {
-		const Json* props = detail::lookup(feat, "properties");
+		const Json* props = detail::feature_fields(feat);
 		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || !props->is_object() || geometry == nullptr) {
+		if (props == nullptr || geometry == nullptr) {
 			continue;
 		}
 		OutlookFeature of;
@@ -93,7 +94,7 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 			continue;
 		}
 		detail::read_outlook_times(*props, of);
-		of.rings = detail::parse_rings(*geometry);
+		of.rings = geometry_parser.parse(*geometry);
 		if (!of.rings.empty()) {
 			payload.features.push_back(std::move(of));
 		}
@@ -114,10 +115,11 @@ ProbOutlookPayload detail::probabilistic_from_tree(const Json& root, std::int32_
 	if (features_node == nullptr || !features_node->is_array()) {
 		return payload;
 	}
+	detail::PayloadGeometryParser geometry_parser(root);
 	for (const Json& feat : features_node->get_array()) {
-		const Json* props = detail::lookup(feat, "properties");
+		const Json* props = detail::feature_fields(feat);
 		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || !props->is_object() || geometry == nullptr) {
+		if (props == nullptr || geometry == nullptr) {
 			continue;
 		}
 		ProbOutlookFeature pf;
@@ -128,7 +130,7 @@ ProbOutlookPayload detail::probabilistic_from_tree(const Json& root, std::int32_
 			continue;
 		}
 		detail::read_outlook_times(*props, pf);
-		pf.rings = detail::parse_rings(*geometry);
+		pf.rings = geometry_parser.parse(*geometry);
 		if (!pf.rings.empty()) {
 			payload.features.push_back(std::move(pf));
 		}

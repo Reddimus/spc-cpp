@@ -18,7 +18,7 @@ namespace {
 /// Days 1 and 2 publish only a dn band index, and the two layers use the same
 /// indexes for different labels.
 std::string label_from_dn(const Json& props, FireWeatherLayer layer) {
-	const double dn = detail::json_number_or_numeric_string(props, "dn");
+	const double dn = detail::dn_value(props).value_or(0.0);
 	if (layer == FireWeatherLayer::Outlook) {
 		if (dn == 5.0) {
 			return "ELEV";
@@ -73,8 +73,7 @@ FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t
 			continue;
 		}
 		std::string label = detail::first_string(*props, {"LABEL", "label"});
-		if (detail::try_json_number_or_numeric_string(*props, "dn") == 0.0 ||
-			label == "Probability Too Low") {
+		if (detail::dn_value(*props) == 0.0 || label == "Probability Too Low") {
 			continue;
 		}
 		FireWeatherFeature f;
@@ -83,6 +82,9 @@ FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t
 		f.label = std::move(label);
 		if (day >= 3) {
 			f.probability = detail::normalized_probability(*props);
+			if (f.probability <= 0.0) {
+				continue; // before parsing, so a dropped area can't fail the payload
+			}
 		} else if (f.label.empty()) {
 			f.label = label_from_dn(*props, layer);
 			if (f.label.empty()) {
@@ -92,7 +94,7 @@ FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t
 		f.severity = fire_severity_from_label(f.label);
 		detail::read_outlook_times(*props, f);
 		f.rings = geometry_parser.parse(*geometry);
-		if (!f.rings.empty() && (day <= 2 || f.probability > 0.0)) {
+		if (!f.rings.empty()) {
 			payload.features.push_back(std::move(f));
 		}
 	}

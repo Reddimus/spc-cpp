@@ -15,6 +15,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   features were dropped (#77).
 - Those parsers read Esri `attributes` when `properties` is present but not an
   object, such as `null`, instead of skipping the feature.
+- `parse_categorical` and `parse_probabilistic` read Esri JSON, as every other
+  outlook parser already did. They used to return no features for it, which
+  looks the same as "no risk today". GeoJSON output is unchanged.
+- Day 4-8 and Day 3-8 fire-weather areas without a probability are skipped
+  before their geometry is read, so a malformed one no longer fails the whole
+  payload or spends its projection budget.
+- An Esri geometry's `spatialReference` of `{}` or all-null values defers to
+  the collection's instead of failing as unsupported.
+- Upper-case `DN`, as the static SPC feeds spell it, is read wherever `dn` is.
+- A storm report with no Point and only one of the `lon`/`lat` properties gets
+  no location, (0, 0), instead of a made-up point such as (lon, 0).
 
 ## [0.4.16] - 2026-12-01
 

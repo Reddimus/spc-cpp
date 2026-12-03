@@ -45,9 +45,12 @@ Day48OutlookPayload detail::day4_8_from_tree(const Json& root, std::int32_t day,
 		f.day = day;
 		f.label = detail::first_string(*props, {"LABEL", "label"});
 		f.probability = detail::normalized_probability(*props);
+		if (f.probability <= 0.0) {
+			continue; // before parsing, so a dropped area can't fail the payload
+		}
 		detail::read_outlook_times(*props, f);
 		f.rings = geometry_parser.parse(*geometry);
-		if (f.probability > 0.0 && !f.rings.empty()) {
+		if (!f.rings.empty()) {
 			payload.features.push_back(std::move(f));
 		}
 	}

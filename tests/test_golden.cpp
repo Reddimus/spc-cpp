@@ -84,6 +84,20 @@ const std::vector<GoldenCase> kCases = {
 	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "wind")); }},
 	{"arcgis_day2_prob_wind.geojson",
 	 [](std::string_view body) { return to_text(parse_probabilistic(body, 2, "wind")); }},
+	{"arcgis_day1_categorical.esri.json",
+	 [](std::string_view body) { return to_text(parse_categorical(body, 1)); }},
+	{"arcgis_day2_categorical.esri.json",
+	 [](std::string_view body) { return to_text(parse_categorical(body, 2)); }},
+	{"arcgis_day3_categorical.esri.json",
+	 [](std::string_view body) { return to_text(parse_categorical(body, 3)); }},
+	{"arcgis_day1_prob_tornado.esri.json",
+	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "tornado")); }},
+	{"arcgis_day1_prob_hail.esri.json",
+	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "hail")); }},
+	{"arcgis_day1_prob_wind.esri.json",
+	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "wind")); }},
+	{"arcgis_day2_prob_wind.esri.json",
+	 [](std::string_view body) { return to_text(parse_probabilistic(body, 2, "wind")); }},
 	{"arcgis_day1_torn_conditional_intensity.esri.json",
 	 [](std::string_view body) {
 		 return to_text(parse_conditional_intensity(body, 1, "tornado"));
@@ -107,15 +121,6 @@ const std::vector<GoldenCase> kCases = {
 
 // Fixtures no public parser reads.
 const std::vector<std::string_view> kNotParsed = {
-	// Esri copies for the parity tests; parse_categorical and
-	// parse_probabilistic read only GeoJSON.
-	"arcgis_day1_categorical.esri.json",
-	"arcgis_day2_categorical.esri.json",
-	"arcgis_day3_categorical.esri.json",
-	"arcgis_day1_prob_tornado.esri.json",
-	"arcgis_day1_prob_hail.esri.json",
-	"arcgis_day1_prob_wind.esri.json",
-	"arcgis_day2_prob_wind.esri.json",
 	// Layer metadata, and an HTML error page that every parser rejects.
 	"arcgis_layers_2026-09-03.json",
 	"spc_404_no_active_outlook.html",

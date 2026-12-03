@@ -232,7 +232,7 @@ TEST(ClientParity, EveryArcGISFixtureMatchesItsParser) {
 	}
 
 	EXPECT_EQ(comparisons.total, 20U);
-	EXPECT_EQ(comparisons.nonempty, 12U);
+	EXPECT_EQ(comparisons.nonempty, 19U);
 }
 
 TEST(ClientParity, StaticFeedAndArchiveMatchTheirParsers) {

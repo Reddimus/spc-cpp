@@ -52,6 +52,10 @@ std::optional<double> try_json_number_or_numeric_string(const Json& obj, const c
 /// such as "5xyz", yield 0.
 double json_number_or_numeric_string(const Json& obj, const char* key);
 
+/// The `dn` band code, or `DN` as the static SPC feeds spell it; nullopt when
+/// neither is a readable number.
+std::optional<double> dn_value(const Json& obj);
+
 /// The LABEL/label/dn probability normalized to [0, 1]. Values above 1 are
 /// percentages and are divided by 100; out-of-range values yield 0.
 double normalized_probability(const Json& obj);
@@ -59,6 +63,10 @@ double normalized_probability(const Json& obj);
 /// "YYYYMMDDHHMM" to "YYYY-MM-DDTHH:MM:00Z"; any other input, including twelve
 /// digits that name no real UTC time such as month 13, is returned as is.
 std::string spc_ts_to_iso8601(std::string_view spc_ts);
+
+/// A position's longitude and latitude, or nullopt unless its first two
+/// members are numbers. Extra dimensions such as elevation are ignored.
+std::optional<LonLat> read_point(const Json& point);
 
 /// Outer rings of a GeoJSON Polygon or MultiPolygon. Holes are dropped.
 std::vector<Polygon> parse_rings(const Json& geom);
