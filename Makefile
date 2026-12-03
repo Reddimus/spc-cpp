@@ -6,7 +6,7 @@ CMAKE := cmake
 NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 SOURCES = find src include tests examples benchmarks \( -name '*.cpp' -o -name '*.hpp' \) -print0
 # The version bundled by the markdownlint-cli2-action pin in ci.yml, so local
-# and CI lint agree. Change both together.
+# and CI lint agree. CI fails when the two differ.
 MARKDOWNLINT := npx --yes markdownlint-cli2@0.24.2
 # CI formats with clang-format 18, and other major versions format some lines
 # differently, so lint and format refuse to run with another one.
