@@ -40,7 +40,9 @@ struct ClientConfig {
 	/// limit. Bodies are held in memory and parsed whole, and an IEM date
 	/// range can be arbitrarily large. A bigger response fails with
 	/// `ErrorCode::InvalidRequest` and is not retried. `ArcGISClient` applies
-	/// the same limit to the pages of one call together.
+	/// the same limit to the pages of one call together. Parsing briefly needs
+	/// about 10 times the body in memory for SPC and IEM data, and up to about
+	/// 35 times for a body of small numbers; lower the limit to fit.
 	std::size_t max_response_bytes{64UL * 1024UL * 1024UL};
 };
 

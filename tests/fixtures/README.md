@@ -13,6 +13,7 @@ flowchart LR
 ## SPC static GeoJSON (`www.spc.noaa.gov`)
 
 - `day{1,2,3}otlk_cat.nolyr.geojson`: categorical outlooks with uppercase `LABEL`, `ISSUE`, `VALID`, `EXPIRE`, and `Polygon` / `MultiPolygon` geometry.
+- `day1otlk_torn.nolyr.geojson`: Day 1 tornado probabilities (2026-12-03). It also holds a conditional-intensity area (`LABEL` `"CIG1"`, `DN` 2), which is not a probability.
 - `day4prob.nolyr.geojson`: Day 4 probability (`LABEL` string `"0.15"`).
 - `spc_404_no_active_outlook.html`: HTTP 404 HTML page returned when a product is not issued.
 

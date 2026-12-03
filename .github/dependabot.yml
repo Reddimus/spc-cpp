@@ -1,5 +1,5 @@
-# Keeps the SHA-pinned GitHub Actions current. C++ dependencies are pinned in
-# CMakeLists.txt and updated by hand.
+# Keeps the SHA-pinned GitHub Actions and the vcpkg baseline (curl on Windows)
+# current. The FetchContent dependencies in CMakeLists.txt are updated by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -11,3 +11,9 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
+  - package-ecosystem: vcpkg
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build

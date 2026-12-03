@@ -226,62 +226,44 @@ TEST(ArcGISParity, EveryCapturedEsriFixtureMatchesItsGeoJsonTwin) {
 	};
 
 	for (const Pair& pair : pairs) {
-		// Label -> rings, from the GeoJSON walker.
-		std::vector<std::pair<std::string, std::vector<Polygon>>> reference;
-		if (pair.hazard.empty()) {
-			const CategoricalOutlookPayload gj =
-				parse_categorical(read_fixture(pair.stem + ".geojson"), pair.day);
-			for (const OutlookFeature& f : gj.features) {
-				reference.emplace_back(f.label, f.rings);
-			}
-		} else {
-			const ProbOutlookPayload gj =
-				parse_probabilistic(read_fixture(pair.stem + ".geojson"), pair.day, pair.hazard);
-			for (const ProbOutlookFeature& f : gj.features) {
-				EXPECT_GT(f.probability, 0.0) << pair.stem;
-				EXPECT_LT(f.probability, 1.0) << pair.stem;
-				// Isopleths have no label; the probability identifies the band.
-				reference.emplace_back(std::format("{:.6f}", f.probability), f.rings);
-			}
-		}
-		ASSERT_GT(reference.size(), 0u) << pair.stem;
-
-		const glz::expected<Json, std::string> root =
-			detail::parse_root(read_fixture(pair.stem + ".esri.json"));
-		ASSERT_TRUE(root.has_value()) << pair.stem;
-		const Json* feats = detail::lookup(*root, "features");
-		ASSERT_NE(feats, nullptr) << pair.stem;
-		ASSERT_TRUE(feats->is_array()) << pair.stem;
-
-		MembershipProbe probe;
-		std::size_t matched = 0;
-		for (const glz::generic& feat : feats->get_array()) {
-			const Json* attrs = detail::lookup(feat, "attributes");
-			const Json* geom = detail::lookup(feat, "geometry");
-			if (attrs == nullptr || geom == nullptr) {
-				continue;
-			}
-			const std::string label =
-				pair.hazard.empty() ? detail::json_string(*attrs, "label")
-									: std::format("{:.6f}", detail::normalized_probability(*attrs));
-			const std::vector<Polygon>* expected = nullptr;
-			for (const std::pair<std::string, std::vector<Polygon>>& band : reference) {
-				if (band.first == label) {
-					expected = &band.second;
-					break;
+		// Band (label or probability, plus times) -> rings, through the public
+		// parser, which reads either format.
+		const auto bands = [&pair](const std::string& body) {
+			std::vector<std::pair<std::string, std::vector<Polygon>>> out;
+			if (pair.hazard.empty()) {
+				for (const OutlookFeature& f : parse_categorical(body, pair.day).features) {
+					out.emplace_back(std::format("{} {} {} {}", f.label, f.issued_at, f.valid_from,
+												 f.valid_until),
+									 f.rings);
+				}
+			} else {
+				for (const ProbOutlookFeature& f :
+					 parse_probabilistic(body, pair.day, pair.hazard).features) {
+					EXPECT_GT(f.probability, 0.0) << pair.stem;
+					EXPECT_LT(f.probability, 1.0) << pair.stem;
+					// Isopleths have no label; the probability identifies the band.
+					out.emplace_back(std::format("{:.6f} {} {} {}", f.probability, f.issued_at,
+												 f.valid_from, f.valid_until),
+									 f.rings);
 				}
 			}
-			if (expected == nullptr) {
-				continue;
-			}
-			const std::vector<Polygon> esri_rings = detail::parse_esri_rings(*geom);
-			ASSERT_FALSE(esri_rings.empty()) << pair.stem << " band " << label;
-			++matched;
-			probe_membership(*expected, esri_rings, probe);
+			return out;
+		};
+		const std::vector<std::pair<std::string, std::vector<Polygon>>> reference =
+			bands(read_fixture(pair.stem + ".geojson"));
+		const std::vector<std::pair<std::string, std::vector<Polygon>>> esri =
+			bands(read_fixture(pair.stem + ".esri.json"));
+		ASSERT_GT(reference.size(), 0u) << pair.stem;
+		ASSERT_EQ(esri.size(), reference.size())
+			<< pair.stem << ": Esri and GeoJSON disagree on the band set";
+
+		MembershipProbe probe;
+		for (std::size_t i = 0; i < reference.size(); ++i) {
+			EXPECT_EQ(esri[i].first, reference[i].first) << pair.stem;
+			ASSERT_FALSE(esri[i].second.empty()) << pair.stem << " band " << esri[i].first;
+			probe_membership(reference[i].second, esri[i].second, probe);
 		}
 
-		EXPECT_EQ(matched, reference.size())
-			<< pair.stem << ": Esri and GeoJSON disagree on the band set";
 		EXPECT_GT(probe.compared, 100u) << pair.stem << ": too few clear-of-boundary probes";
 		EXPECT_EQ(probe.agreed, probe.compared)
 			<< pair.stem << ": Esri vs GeoJSON disagreed on " << (probe.compared - probe.agreed)
@@ -510,6 +492,182 @@ TEST(Models, ArcGisParsersReadEitherFeatureShape) {
 			EXPECT_EQ(md.discussions[0].rings.size(), 1u) << key << " " << geometry;
 		}
 	}
+}
+
+TEST(Models, GeometryUsesCoordinatesWhenRingsHoldsNone) {
+	// A producer may emit both keys and null the unused one (#77).
+	const std::string coordinates =
+		R"("type":"Polygon","coordinates":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]])";
+	for (const char* rings : {"null", "[]", R"("x")", "{}"}) {
+		const std::string geometry =
+			R"("geometry":{"rings":)" + std::string{rings} + "," + coordinates + "}";
+		const auto body = [&](std::string_view fields) {
+			return R"({"features":[{"properties":)" + std::string{fields} + "," + geometry + "}]}";
+		};
+		const WatchPayload watches = parse_watches(body(R"({"type":"TOR","number":139})"));
+		ASSERT_EQ(watches.watches.size(), 1u) << rings;
+		EXPECT_EQ(watches.watches[0].rings.size(), 1u) << rings;
+
+		const Day48OutlookPayload day4 = parse_day4_8(body(R"({"dn":15})"), 4);
+		ASSERT_EQ(day4.features.size(), 1u) << rings;
+		EXPECT_EQ(day4.features[0].rings.size(), 1u) << rings;
+
+		const ConditionalIntensityPayload ci =
+			parse_conditional_intensity(body(R"({"LABEL":"CIG2"})"), 1, "tornado");
+		ASSERT_EQ(ci.features.size(), 1u) << rings;
+		EXPECT_EQ(ci.features[0].rings.size(), 1u) << rings;
+
+		const FireWeatherPayload fire =
+			parse_fire_weather(body(R"({"dn":8})"), 1, FireWeatherLayer::Outlook);
+		ASSERT_EQ(fire.features.size(), 1u) << rings;
+		EXPECT_EQ(fire.features[0].rings.size(), 1u) << rings;
+
+		const MesoscalePayload md = parse_mesoscale_discussions(body(R"({"name":"MD 0746"})"));
+		ASSERT_EQ(md.discussions.size(), 1u) << rings;
+		EXPECT_EQ(md.discussions[0].rings.size(), 1u) << rings;
+	}
+
+	// Esri rings that hold a polygon still win over coordinates.
+	const WatchPayload both = parse_watches(
+		R"({"features":[{"properties":{"number":1},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]],)" +
+		coordinates + "}}]}");
+	ASSERT_EQ(both.watches.size(), 1u);
+	ASSERT_EQ(both.watches[0].rings.size(), 1u);
+	EXPECT_EQ(both.watches[0].rings[0].front().lon, 0.0);
+}
+
+TEST(Models, FeatureFieldsFallBackToAttributesWhenPropertiesHoldNone) {
+	// Same shape as #77: a null `properties` must not hide Esri `attributes`.
+	const char* const geometry = R"("geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]})";
+	for (const char* properties : {"null", "[]", R"("x")"}) {
+		const auto body = [&](std::string_view attributes) {
+			return R"({"features":[{"properties":)" + std::string{properties} +
+				   R"(,"attributes":)" + std::string{attributes} + "," + geometry + "}]}";
+		};
+		const WatchPayload watches = parse_watches(body(R"({"number":139})"));
+		ASSERT_EQ(watches.watches.size(), 1u) << properties;
+		EXPECT_EQ(watches.watches[0].number, 139) << properties;
+
+		const Day48OutlookPayload day4 = parse_day4_8(body(R"({"dn":15})"), 4);
+		ASSERT_EQ(day4.features.size(), 1u) << properties;
+		EXPECT_DOUBLE_EQ(day4.features[0].probability, 0.15) << properties;
+
+		const ConditionalIntensityPayload ci =
+			parse_conditional_intensity(body(R"({"LABEL":"CIG2"})"), 1, "tornado");
+		ASSERT_EQ(ci.features.size(), 1u) << properties;
+		EXPECT_EQ(ci.features[0].cig_level, 2) << properties;
+
+		const FireWeatherPayload fire =
+			parse_fire_weather(body(R"({"dn":8})"), 1, FireWeatherLayer::Outlook);
+		ASSERT_EQ(fire.features.size(), 1u) << properties;
+		EXPECT_EQ(fire.features[0].label, "CRIT") << properties;
+
+		const MesoscalePayload md = parse_mesoscale_discussions(body(R"({"name":"MD 0746"})"));
+		ASSERT_EQ(md.discussions.size(), 1u) << properties;
+	}
+}
+
+TEST(Models, AreasDroppedForTheirFieldsAreNotParsed) {
+	// A dropped area's geometry must not fail the payload or spend its
+	// projection budget.
+	const char* const bad = R"({"rings":[[[0,1],null,[1,0],[0,0],[0,1]]]})";
+	const char* const good = R"({"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]})";
+	const auto body = [&](std::string_view dropped, std::string_view kept) {
+		return std::format(
+			R"({{"features":[{{"attributes":{},"geometry":{}}},{{"attributes":{},"geometry":{}}}]}})",
+			dropped, bad, kept, good);
+	};
+	EXPECT_EQ(parse_day4_8(body(R"({"dn":0})", R"({"dn":15})"), 4).features.size(), 1u);
+	EXPECT_EQ(
+		parse_fire_weather(body(R"({"dn":150})", R"({"dn":15})"), 3, FireWeatherLayer::Outlook)
+			.features.size(),
+		1u);
+
+	// Projected, each of these 300 dropped areas would add 3,799 points and
+	// together overrun the one-million-point budget.
+	const auto mercator = [](std::string_view dropped) {
+		std::string features;
+		for (int i = 0; i < 300; ++i) {
+			features += std::format(
+				R"({{"attributes":{},"geometry":{{"rings":[[[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],[-19000000,-19000000]]]}}}},)",
+				dropped);
+		}
+		features +=
+			R"({"attributes":{"dn":15},"geometry":{"rings":[[[0,100000],[100000,100000],[100000,0],[0,0],[0,100000]]]}})";
+		return std::format(R"({{"spatialReference":{{"wkid":3857}},"features":[{}]}})", features);
+	};
+	EXPECT_EQ(parse_day4_8(mercator(R"({"dn":0})"), 4).features.size(), 1u);
+	EXPECT_EQ(
+		parse_fire_weather(mercator(R"({"dn":150})"), 3, FireWeatherLayer::Outlook).features.size(),
+		1u);
+}
+
+TEST(Models, EmptyGeometrySpatialReferenceDefersToTheCollection) {
+	// `{}` names no reference, so the collection's Web Mercator applies: 100 km
+	// east is about 0.898 degrees, not 100,000.
+	for (const char* local : {"{}", R"({"wkid":null})", "null"}) {
+		const std::string body = std::format(
+			R"({{"spatialReference":{{"wkid":3857}},"features":[{{"attributes":{{"dn":15}},"geometry":{{"spatialReference":{},"rings":[[[0,100000],[100000,100000],[100000,0],[0,0],[0,100000]]]}}}}]}})",
+			local);
+		const Day48OutlookPayload p = parse_day4_8(body, 4);
+		ASSERT_EQ(p.features.size(), 1u) << local;
+		EXPECT_NEAR(p.features[0].rings[0][1].lon, 0.8983152841195214, 1e-9) << local;
+	}
+	// A collection's `{}` likewise names nothing, like no reference at all.
+	const Day48OutlookPayload unreferenced = parse_day4_8(
+		R"({"spatialReference":{},"features":[{"attributes":{"dn":15},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}]})",
+		4);
+	ASSERT_EQ(unreferenced.features.size(), 1u);
+	EXPECT_EQ(unreferenced.features[0].rings[0][1].lon, 1.0);
+	// One that names something we can't read still fails.
+	EXPECT_THROW(
+		(void)parse_day4_8(
+			R"({"spatialReference":{"wkid":4326},"features":[{"attributes":{"dn":15},"geometry":{"spatialReference":{"wkt":"PROJCS[]"},"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}]})",
+			4),
+		std::runtime_error);
+}
+
+TEST(Models, StaticProbabilityFilesSkipConditionalIntensityAreas) {
+	// SPC's static tornado file also carries a CIG1 area (DN 2). Its DN is a
+	// band code, not a 2% probability.
+	const ProbOutlookPayload p =
+		parse_probabilistic(read_fixture("day1otlk_torn.nolyr.geojson"), 1, "tornado");
+	ASSERT_EQ(p.features.size(), 3u);
+	EXPECT_DOUBLE_EQ(p.features[0].probability, 0.02);
+	EXPECT_DOUBLE_EQ(p.features[1].probability, 0.05);
+	EXPECT_DOUBLE_EQ(p.features[2].probability, 0.10);
+}
+
+TEST(Models, UpperCaseDnNamesABandThatHasNoLabel) {
+	// Static SPC feeds spell it DN, as they spell LABEL, ISSUE, and VALID.
+	const auto body = [](std::string_view fields) {
+		return std::format(
+			R"({{"features":[{{"properties":{},"geometry":{{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}}}]}})",
+			fields);
+	};
+	const CategoricalOutlookPayload cat = parse_categorical(body(R"({"DN":4})"), 1);
+	ASSERT_EQ(cat.features.size(), 1u);
+	EXPECT_EQ(cat.features[0].label, "SLGT");
+
+	const FireWeatherPayload fire =
+		parse_fire_weather(body(R"({"DN":8})"), 1, FireWeatherLayer::Outlook);
+	ASSERT_EQ(fire.features.size(), 1u);
+	EXPECT_EQ(fire.features[0].label, "CRIT");
+}
+
+TEST(Models, StormReportPropertyCoordinatesNeedBothHalves) {
+	// Half a pair is not a location; (lon, 0) would be a made-up point.
+	const StormReportPayload half =
+		parse_storm_reports(R"({"features":[{"properties":{"lon":-97.5},"geometry":null}]})");
+	ASSERT_EQ(half.reports.size(), 1u);
+	EXPECT_EQ(half.reports[0].location.lon, 0.0);
+	EXPECT_EQ(half.reports[0].location.lat, 0.0);
+
+	const StormReportPayload both = parse_storm_reports(
+		R"({"features":[{"properties":{"lon":-97.5,"lat":"35.25"},"geometry":null}]})");
+	ASSERT_EQ(both.reports.size(), 1u);
+	EXPECT_EQ(both.reports[0].location.lon, -97.5);
+	EXPECT_EQ(both.reports[0].location.lat, 35.25);
 }
 
 TEST(Models, WatchNumbersThatAreNotFiniteIntegersBecomeZero) {

@@ -622,6 +622,35 @@ TEST(HttpClient, AReplyThatIsNotHttpIsARetryableNetworkError) {
 	}
 }
 
+TEST(HttpClient, AUrlLibcurlRejectsIsAnInvalidRequestThatIsNotRetried) {
+	// libcurl refuses option strings over 8,000,000 bytes, and it would refuse
+	// this URL the same way on every attempt.
+	const HttpClient client;
+
+	const Result<HttpResponse> response =
+		client.get("http://127.0.0.1/?q=" + std::string(8'000'000, 'a'));
+
+	ASSERT_FALSE(response);
+	EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest) << response.error().message;
+	EXPECT_FALSE(should_retry(response.error(), RetryPolicy{}));
+}
+
+TEST(HttpClient, ATimedOutRequestIsARetryableNetworkError) {
+	LoopbackServer server{[](const LoopbackRequest&) {
+		std::this_thread::sleep_for(std::chrono::milliseconds{1500});
+		return http_response("200 OK", "too late");
+	}};
+	ClientConfig config;
+	config.timeout = std::chrono::seconds{1};
+	const HttpClient client{config};
+
+	const Result<HttpResponse> response = client.get(server.url("/slow"));
+
+	ASSERT_FALSE(response);
+	EXPECT_EQ(response.error().code, ErrorCode::NetworkError) << response.error().message;
+	EXPECT_TRUE(should_retry(response.error(), RetryPolicy{}));
+}
+
 TEST(HttpClient, ARedirectLoopIsAServerErrorThatIsNotRetried) {
 	LoopbackServer server{[](const LoopbackRequest&) {
 		return http_response("302 Found", "", "Location: /loop\r\n");

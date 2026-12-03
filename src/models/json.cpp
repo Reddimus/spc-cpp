@@ -96,13 +96,7 @@ const Json* lookup(const Json& obj, const char* key) {
 
 std::string json_string(const Json& obj, const char* key) {
 	const Json* v = lookup(obj, key);
-	if (v == nullptr || v->is_null()) {
-		return {};
-	}
-	if (v->is_string()) {
-		return v->get<std::string>();
-	}
-	return {};
+	return v != nullptr && v->is_string() ? v->get<std::string>() : std::string{};
 }
 
 ParsedNumber parse_double(std::string_view text) {
@@ -121,7 +115,7 @@ ParsedNumber parse_double(std::string_view text) {
 
 std::optional<double> try_json_number_or_numeric_string(const Json& obj, const char* key) {
 	const Json* v = lookup(obj, key);
-	if (v == nullptr || v->is_null()) {
+	if (v == nullptr) {
 		return std::nullopt;
 	}
 	if (v->is_number()) {
@@ -143,6 +137,11 @@ std::optional<double> try_json_number_or_numeric_string(const Json& obj, const c
 
 double json_number_or_numeric_string(const Json& obj, const char* key) {
 	return try_json_number_or_numeric_string(obj, key).value_or(0.0);
+}
+
+std::optional<double> dn_value(const Json& obj) {
+	const std::optional<double> dn = try_json_number_or_numeric_string(obj, "dn");
+	return dn ? dn : try_json_number_or_numeric_string(obj, "DN");
 }
 
 double normalized_probability(const Json& obj) {
@@ -189,14 +188,22 @@ std::string spc_ts_to_iso8601(std::string_view spc_ts) {
 					   spc_ts.substr(6, 2), spc_ts.substr(8, 2), spc_ts.substr(10, 2));
 }
 
+std::optional<LonLat> read_point(const Json& point) {
+	if (!point.is_array()) {
+		return std::nullopt;
+	}
+	const glz::generic::array_t& xy = point.get_array();
+	if (xy.size() < 2 || !xy[0].is_number() || !xy[1].is_number()) {
+		return std::nullopt;
+	}
+	return LonLat{xy[0].get<double>(), xy[1].get<double>()};
+}
+
 std::vector<Polygon> parse_rings(const Json& geom) {
 	std::vector<Polygon> out;
-	if (!geom.is_object()) {
-		return out;
-	}
 	const std::string type = json_string(geom, "type");
 	const Json* coords_node = lookup(geom, "coordinates");
-	if (type.empty() || coords_node == nullptr || !coords_node->is_array()) {
+	if (coords_node == nullptr || !coords_node->is_array()) {
 		return out;
 	}
 	const glz::generic::array_t& coords = coords_node->get_array();
@@ -209,22 +216,19 @@ std::vector<Polygon> parse_rings(const Json& geom) {
 		const glz::generic::array_t& ring_arr = ring.get_array();
 		r.reserve(ring_arr.size());
 		for (const glz::generic& pt : ring_arr) {
-			// Skipping a bad point would return a different polygon, so drop the ring.
-			if (!pt.is_array()) {
-				return {};
+			const std::optional<LonLat> point = read_point(pt);
+			if (!point) {
+				return {}; // skipping it would describe a different polygon
 			}
-			const glz::generic::array_t& pt_arr = pt.get_array();
-			if (pt_arr.size() < 2 || !pt_arr[0].is_number() || !pt_arr[1].is_number()) {
-				return {};
-			}
-			r.push_back({pt_arr[0].get<double>(), pt_arr[1].get<double>()});
+			r.push_back(*point);
 		}
 		return r;
 	};
 
+	// Zero area also covers rings of fewer than three points.
 	auto push_if_valid = [&out](Polygon ring) {
 		const double area = ring_signed_area(ring);
-		if (ring.size() >= 3 && std::isfinite(area) && area != 0.0) {
+		if (std::isfinite(area) && area != 0.0) {
 			out.push_back(std::move(ring));
 		}
 	};
@@ -270,12 +274,23 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 	if (rings_node == nullptr || !rings_node->is_array()) {
 		return out;
 	}
-	if (const Json* local = lookup(geom, "spatialReference");
-		local != nullptr && local->is_object()) {
+	// `{}` or all-null members name no reference: the collection's applies, or
+	// none. One that names anything, even an unsupported `wkt`, is checked.
+	const auto names_reference = [](const Json* candidate) {
+		return candidate != nullptr && candidate->is_object() &&
+			   std::ranges::any_of(candidate->get_object(),
+								   [](const glz::generic::object_t::value_type& member) {
+									   return !member.second.is_null();
+								   });
+	};
+	if (!names_reference(reference)) {
+		reference = nullptr;
+	}
+	if (const Json* local = lookup(geom, "spatialReference"); names_reference(local)) {
 		reference = local;
 	}
 	bool mercator = false;
-	if (reference != nullptr && reference->is_object()) {
+	if (reference != nullptr) {
 		const Json* id = lookup(*reference, "latestWkid");
 		if (id == nullptr || !id->is_number()) {
 			id = lookup(*reference, "wkid");
@@ -296,14 +311,11 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 		Polygon r;
 		r.reserve(ring_arr.size());
 		for (const glz::generic& pt : ring_arr) {
-			if (!pt.is_array()) {
+			const std::optional<LonLat> point = read_point(pt);
+			if (!point) {
 				throw std::runtime_error("Invalid Esri coordinate point");
 			}
-			const glz::generic::array_t& pt_arr = pt.get_array();
-			if (pt_arr.size() < 2 || !pt_arr[0].is_number() || !pt_arr[1].is_number()) {
-				throw std::runtime_error("Invalid Esri coordinate point");
-			}
-			r.push_back({pt_arr[0].get<double>(), pt_arr[1].get<double>()});
+			r.push_back(*point);
 		}
 		if (mercator) {
 			validate_mercator(r); // Validate holes too, before the winding filter.
@@ -312,7 +324,7 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 		// zero or non-finite area (fewer than 3 points, identical points, collinear
 		// vertices, or overflowed coordinates) is not a polygon.
 		const double area = ring_signed_area(r);
-		if (r.size() < 3 || !std::isfinite(area) || area >= 0.0) {
+		if (!std::isfinite(area) || area >= 0.0) {
 			continue;
 		}
 		out.push_back(std::move(r));
@@ -446,18 +458,23 @@ Json parse_root_or_throw(std::string_view body) {
 }
 
 const Json* feature_fields(const Json& feature) {
-	const Json* fields = lookup(feature, "properties");
-	if (fields == nullptr) {
-		fields = lookup(feature, "attributes");
+	// Test the value, not the key: a producer may null the shape it doesn't use.
+	for (const char* key : {"properties", "attributes"}) {
+		if (const Json* fields = lookup(feature, key); fields != nullptr && fields->is_object()) {
+			return fields;
+		}
 	}
-	return fields != nullptr && fields->is_object() ? fields : nullptr;
+	return nullptr;
 }
 
 PayloadGeometryParser::PayloadGeometryParser(const Json& root, ProjectionBudget* shared)
 	: reference_(lookup(root, "spatialReference")), budget_(shared != nullptr ? shared : &own_) {}
 
 std::vector<Polygon> PayloadGeometryParser::parse(const Json& geometry) {
-	return lookup(geometry, "rings") != nullptr
+	// Esri rings win only when they hold some; a null or empty `rings` beside
+	// GeoJSON coordinates is the unused shape, not an empty polygon.
+	const Json* rings = lookup(geometry, "rings");
+	return rings != nullptr && rings->is_array() && !rings->get_array().empty()
 			   ? parse_esri_rings_with_budget(geometry, reference_, budget_->remaining_added_points)
 			   : parse_rings(geometry);
 }

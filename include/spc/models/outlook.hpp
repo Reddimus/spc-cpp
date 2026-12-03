@@ -15,15 +15,15 @@ namespace spc {
 /// HIGH 5. Returns 0 for anything else.
 [[nodiscard]] std::uint8_t severity_from_label(std::string_view label) noexcept;
 
-/// Parse a categorical outlook (GeoJSON). `day_offset` is copied into the
-/// payload. Bands with an unknown label or no rings are skipped.
-/// @throws std::runtime_error if `body` is not valid JSON.
+/// Parse a categorical outlook (GeoJSON or Esri). `day_offset` is copied into
+/// the payload. Bands with an unknown label or no rings are skipped.
+/// @throws std::runtime_error for invalid JSON or Esri geometry that cannot be converted.
 [[nodiscard]] CategoricalOutlookPayload parse_categorical(std::string_view body,
 														  std::int32_t day_offset);
 
-/// Parse a probabilistic outlook (GeoJSON). Probabilities are normalized to
-/// [0, 1]; isopleths with no probability or no rings are skipped.
-/// @throws std::runtime_error if `body` is not valid JSON.
+/// Parse a probabilistic outlook (GeoJSON or Esri). Probabilities are
+/// normalized to [0, 1]; isopleths with no probability or no rings are skipped.
+/// @throws std::runtime_error for invalid JSON or Esri geometry that cannot be converted.
 [[nodiscard]] ProbOutlookPayload parse_probabilistic(std::string_view body, std::int32_t day_offset,
 													 std::string hazard);
 

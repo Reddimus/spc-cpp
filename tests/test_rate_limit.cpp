@@ -59,6 +59,21 @@ TEST(RateLimit, ResetRestoresTheStartingState) {
 	EXPECT_EQ(limiter.daily_requests_remaining(), 5);
 }
 
+TEST(RateLimit, ScopedRateLimitReportsWhetherItGotAToken) {
+	RateLimiter limiter{{.max_tokens = 1,
+						 .refill_interval = std::chrono::hours{1},
+						 .initial_tokens = 1,
+						 .max_wait = milliseconds{0}}};
+
+	const ScopedRateLimit first{limiter};
+	EXPECT_TRUE(first);
+	EXPECT_TRUE(first.acquired());
+
+	const ScopedRateLimit second{limiter};
+	EXPECT_FALSE(second);
+	EXPECT_FALSE(second.acquired());
+}
+
 TEST(RateLimit, AZeroSizedBucketStillEarnsTokens) {
 	// A bucket that can never hold a token would make acquire() hang.
 	RateLimiter::Config config;

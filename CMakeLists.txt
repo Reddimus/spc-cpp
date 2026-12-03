@@ -106,13 +106,15 @@ find_package(Threads REQUIRED)
 
 include(FetchContent)
 
+# Every fetched dependency is pinned by archive hash, so a moved tag cannot
+# change what builds, and an archive downloads faster than a clone.
+
 # Glaze reads SPC's loosely shaped JSON. It is a private build dependency: no
 # installed header includes it.
 FetchContent_Declare(
     glaze
-    GIT_REPOSITORY https://github.com/stephenberry/glaze.git
-    GIT_TAG v9.1.0
-    GIT_SHALLOW TRUE
+    URL https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz
+    URL_HASH SHA256=55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
 )
 FetchContent_MakeAvailable(glaze)
 # Glaze's headers are system headers wherever it is linked, so its warnings
@@ -124,13 +126,11 @@ endif()
 
 add_subdirectory(src)
 
-# The test and benchmark frameworks are pinned by commit, so a moved tag cannot
-# change what runs. GIT_SHALLOW does not work with a hash; both clones are small.
 if(SPC_BUILD_TESTS)
     FetchContent_Declare(
-        googletest
-        GIT_REPOSITORY https://github.com/google/googletest.git
-        GIT_TAG 063de7e9578f82b369302001269680b4b1553359 # v1.18.0
+        googletest # v1.18.0
+        URL https://github.com/google/googletest/archive/063de7e9578f82b369302001269680b4b1553359.tar.gz
+        URL_HASH SHA256=623fe05d283020f37a579a8985ba338091ac7229da62b5591ff40acdf05b95e2
     )
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
@@ -141,9 +141,9 @@ endif()
 
 if(SPC_BUILD_BENCHMARKS)
     FetchContent_Declare(
-        benchmark
-        GIT_REPOSITORY https://github.com/google/benchmark.git
-        GIT_TAG a6b4a9f00b36c19af9997d68a1cf6e0b5b3d032c # v1.10.0
+        benchmark # v1.10.0
+        URL https://github.com/google/benchmark/archive/a6b4a9f00b36c19af9997d68a1cf6e0b5b3d032c.tar.gz
+        URL_HASH SHA256=1e34f52437882bfe010f955580e77a19b4fb0a702ef678609b509a834296075c
         SYSTEM
         EXCLUDE_FROM_ALL
     )

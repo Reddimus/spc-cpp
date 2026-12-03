@@ -52,6 +52,12 @@ std::optional<double> try_json_number_or_numeric_string(const Json& obj, const c
 /// such as "5xyz", yield 0.
 double json_number_or_numeric_string(const Json& obj, const char* key);
 
+/// The `dn` band code, or `DN` as the static SPC feeds spell it; nullopt when
+/// neither is a readable number. Only for naming a band that has no label:
+/// static probability files give conditional-intensity areas a `DN` too, so
+/// it is never read as a probability.
+std::optional<double> dn_value(const Json& obj);
+
 /// The LABEL/label/dn probability normalized to [0, 1]. Values above 1 are
 /// percentages and are divided by 100; out-of-range values yield 0.
 double normalized_probability(const Json& obj);
@@ -59,6 +65,10 @@ double normalized_probability(const Json& obj);
 /// "YYYYMMDDHHMM" to "YYYY-MM-DDTHH:MM:00Z"; any other input, including twelve
 /// digits that name no real UTC time such as month 13, is returned as is.
 std::string spc_ts_to_iso8601(std::string_view spc_ts);
+
+/// A position's longitude and latitude, or nullopt unless its first two
+/// members are numbers. Extra dimensions such as elevation are ignored.
+std::optional<LonLat> read_point(const Json& point);
 
 /// Outer rings of a GeoJSON Polygon or MultiPolygon. Holes are dropped.
 std::vector<Polygon> parse_rings(const Json& geom);
@@ -88,8 +98,8 @@ glz::expected<Json, std::string> parse_owned_root(const std::string& body);
 /// public `parse_*` contract.
 Json parse_root_or_throw(std::string_view body);
 
-/// A feature's fields: GeoJSON `properties` or Esri `attributes`, or null
-/// when they are missing or not an object.
+/// A feature's fields: the first of GeoJSON `properties` and Esri
+/// `attributes` that is an object, or null when neither is.
 const Json* feature_fields(const Json& feature);
 
 /// The points Web Mercator projection may still add to one payload: one
@@ -100,10 +110,10 @@ struct ProjectionBudget {
 };
 
 /// One per response: shares the collection reference and projection budget
-/// across all features, accepting Esri rings or GeoJSON coordinates. The
-/// budget is the payload's. A caller that builds one payload from several
-/// responses passes the same `shared` budget for each; otherwise the response
-/// is the payload and the parser uses its own.
+/// across all features. Reads Esri `rings` when that is a non-empty array, and
+/// GeoJSON `coordinates` otherwise. The budget is the payload's. A caller that
+/// builds one payload from several responses passes the same `shared` budget
+/// for each; otherwise the response is the payload and the parser uses its own.
 class PayloadGeometryParser {
 public:
 	explicit PayloadGeometryParser(const Json& root, ProjectionBudget* shared = nullptr);

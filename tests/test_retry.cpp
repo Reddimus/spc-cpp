@@ -47,6 +47,27 @@ TEST(Retry, ZeroMaxAttemptsStillPerformsTheRequestOnce) {
 	EXPECT_EQ(result->status_code, 200);
 }
 
+TEST(Retry, NetworkErrorsAreRetriedOnlyWhenThePolicyAllows) {
+	RetryPolicy policy;
+	policy.initial_delay = std::chrono::milliseconds{1};
+	int calls = 0;
+	const auto failing = [&]() -> Result<HttpResponse> {
+		++calls;
+		return std::unexpected(Error::network("connection refused"));
+	};
+
+	policy.retry_on_network_error = false;
+	const Result<HttpResponse> once = with_retry(failing, policy);
+	EXPECT_EQ(calls, 1);
+	ASSERT_FALSE(once);
+	EXPECT_EQ(once.error().code, ErrorCode::NetworkError);
+
+	calls = 0;
+	policy.retry_on_network_error = true;
+	(void)with_retry(failing, policy);
+	EXPECT_EQ(calls, policy.max_attempts);
+}
+
 TEST(Retry, RateLimitAndServerPoliciesAreIndependent) {
 	RetryPolicy policy;
 	policy.retry_on_rate_limit = false;

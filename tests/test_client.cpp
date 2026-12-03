@@ -9,6 +9,7 @@
 #include "spc/version.hpp"
 #include "support/fixtures.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -1016,6 +1017,33 @@ TEST(ClientErrors, UnsupportedEsriProjectionBecomesParseError) {
 	const Result<FireWeatherPayload> result = client.query_fire_weather(1);
 	ASSERT_FALSE(result);
 	EXPECT_EQ(result.error().code, ErrorCode::ParseError);
+}
+
+/// Records when each request arrives.
+class TimedTransport final : public HttpTransport {
+public:
+	mutable std::vector<std::chrono::steady_clock::time_point> arrivals;
+
+	[[nodiscard]] Result<HttpResponse> get(std::string_view /*path*/) const override {
+		arrivals.push_back(std::chrono::steady_clock::now());
+		return HttpResponse{200, R"({"features":[]})", {}};
+	}
+};
+
+TEST(ArchiveClientLimits, SendsTwoRequestsAtOnceThenOnePerSecond) {
+	// IEM is a courtesy service; api.hpp promises 2 burst, then 1 per second.
+	std::shared_ptr<TimedTransport> transport = std::make_shared<TimedTransport>();
+	const ArchiveClient client{transport};
+
+	for (int i = 0; i < 3; ++i) {
+		ASSERT_TRUE(client.watches());
+	}
+
+	ASSERT_EQ(transport->arrivals.size(), 3u);
+	// The burst doesn't wait at all, so half a second of slack can't flake;
+	// the third request has only a lower bound, since CI machines oversleep.
+	EXPECT_LT(transport->arrivals[1] - transport->arrivals[0], std::chrono::milliseconds{500});
+	EXPECT_GE(transport->arrivals[2] - transport->arrivals[0], std::chrono::milliseconds{900});
 }
 
 // ===== ArchiveClient (IEM) URLs =====

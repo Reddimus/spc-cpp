@@ -29,13 +29,16 @@ Run `make help` to see all available build, test, lint, and benchmark targets.
 ```mermaid
 flowchart LR
     Core["spc_core: Error, RateLimiter, Retry, Geometry"] --> Http["spc_http: HttpClient + libcurl"]
-    Core --> Models["spc_models: JSON + Product Parsers + Private Glaze"]
+    Core --> Models["spc_models: Product Parsers"]
     Http --> Api["spc_api: ArcGISClient, StaticFeedClient, ArchiveClient"]
     Models --> Api
     Api --> Umbrella["spc::spc"]
+    Glaze[("Glaze (private)")] -.-> Core
+    Glaze -.-> Models
+    Glaze -.-> Api
 ```
 
-Glaze is strictly internal (`src/` only) and never exposed in public `include/` headers, verified automatically by `make test-consumers`.
+Glaze, the JSON library, is linked privately into `spc_core`, `spc_models`, and `spc_api`. Only `src/` includes it, never a public `include/` header, and `make test-consumers` checks that an install ships none of its headers.
 
 ## Checks to run before pushing
 
@@ -44,6 +47,7 @@ CI runs unit tests on Linux, macOS, and Windows. Lint and fixture checks run on 
 ```bash
 make test             # Release build + unit, parity, and golden tests
 make lint             # clang-format 18 check + explicit-type audit
+make test-tools       # Tests for the scripts in tools/
 make lint-md          # Markdown lint (requires Node.js)
 make fixtures-check   # Verify tests/fixtures/SHA256SUMS
 make test-consumers   # Verify install, find_package, FetchContent, and Quick Start
@@ -57,13 +61,16 @@ make test BUILD_DIR=build-tsan CMAKE_ARGS=-DSPC_ENABLE_THREAD_SANITIZER=ON
 make tidy
 ```
 
-On macOS, `make tidy` needs Homebrew LLVM 18 and Homebrew curl so non-Apple Clang avoids Apple's SDK curl include conflicts:
+`make tidy` needs clang-tidy 18, which CI runs on Ubuntu 24.04. LLVM 18 does not build against current macOS SDKs, so on a Mac run it in a container:
 
 ```bash
-brew install llvm@18 curl
-llvm=$(brew --prefix llvm@18)
-make tidy CMAKE_ARGS="-DCMAKE_CXX_COMPILER=$llvm/bin/clang++ \
-  -DSPC_CLANG_TIDY_EXECUTABLE=$llvm/bin/clang-tidy -DCMAKE_PREFIX_PATH=$(brew --prefix curl)"
+docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -c '
+  apt-get update && apt-get install -y --no-install-recommends build-essential \
+    ca-certificates clang-18 clang-tidy-18 libc++-18-dev libc++abi-18-dev \
+    libcurl4-openssl-dev python3-pip &&
+  pip3 install --break-system-packages "cmake==3.31.*" &&
+  make tidy TIDY_DIR=/tmp/tidy CMAKE_ARGS="-DCMAKE_CXX_COMPILER=clang++-18 \
+    -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DSPC_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-18"'
 ```
 
 ## Coding conventions

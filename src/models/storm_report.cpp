@@ -38,19 +38,21 @@ StormReportPayload detail::storm_reports_from_tree(const Json& root) {
 		const Json* geometry = detail::lookup(feat, "geometry");
 		const Json* coords =
 			geometry != nullptr ? detail::lookup(*geometry, "coordinates") : nullptr;
-		// A flag, not a (0, 0) check: a Point can sit at (0, 0).
-		bool has_point = false;
-		if (coords != nullptr && coords->is_array()) {
-			const Json::array_t& c = coords->get_array();
-			if (c.size() >= 2 && c[0].is_number() && c[1].is_number()) {
-				sr.location = {c[0].get<double>(), c[1].get<double>()};
-				has_point = true;
+		// Present, not nonzero: a Point can sit at (0, 0).
+		const std::optional<LonLat> point =
+			coords != nullptr ? detail::read_point(*coords) : std::nullopt;
+		if (point) {
+			sr.location = *point;
+		} else {
+			// IEM repeats lon/lat in the properties. Half a pair is no
+			// location: (lon, 0) would be made up.
+			const std::optional<double> lon =
+				detail::try_json_number_or_numeric_string(*props, "lon");
+			const std::optional<double> lat =
+				detail::try_json_number_or_numeric_string(*props, "lat");
+			if (lon && lat) {
+				sr.location = {*lon, *lat};
 			}
-		}
-		// IEM repeats lon/lat in the properties; use them when the Point is missing.
-		if (!has_point) {
-			sr.location = {detail::json_number_or_numeric_string(*props, "lon"),
-						   detail::json_number_or_numeric_string(*props, "lat")};
 		}
 		sr.type = detail::json_string(*props, "type");
 		sr.type_text = detail::json_string(*props, "typetext");
