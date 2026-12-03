@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A watch, mesoscale discussion, Day 4-8, conditional-intensity, or
+  fire-weather geometry with GeoJSON `coordinates` and a null, empty, or
+  non-array `rings` keeps its polygon. It used to be read as Esri and come back
+  with no rings, so watches and discussions lost their area and the other
+  features were dropped (#77).
+- Those parsers read Esri `attributes` when `properties` is present but not an
+  object, such as `null`, instead of skipping the feature.
+
 ## [0.4.16] - 2026-12-01
 
 ### Fixed

@@ -446,18 +446,23 @@ Json parse_root_or_throw(std::string_view body) {
 }
 
 const Json* feature_fields(const Json& feature) {
-	const Json* fields = lookup(feature, "properties");
-	if (fields == nullptr) {
-		fields = lookup(feature, "attributes");
+	// Test the value, not the key: a producer may null the shape it doesn't use.
+	for (const char* key : {"properties", "attributes"}) {
+		if (const Json* fields = lookup(feature, key); fields != nullptr && fields->is_object()) {
+			return fields;
+		}
 	}
-	return fields != nullptr && fields->is_object() ? fields : nullptr;
+	return nullptr;
 }
 
 PayloadGeometryParser::PayloadGeometryParser(const Json& root, ProjectionBudget* shared)
 	: reference_(lookup(root, "spatialReference")), budget_(shared != nullptr ? shared : &own_) {}
 
 std::vector<Polygon> PayloadGeometryParser::parse(const Json& geometry) {
-	return lookup(geometry, "rings") != nullptr
+	// Esri rings win only when they hold some; a null or empty `rings` beside
+	// GeoJSON coordinates is the unused shape, not an empty polygon.
+	const Json* rings = lookup(geometry, "rings");
+	return rings != nullptr && rings->is_array() && !rings->get_array().empty()
 			   ? parse_esri_rings_with_budget(geometry, reference_, budget_->remaining_added_points)
 			   : parse_rings(geometry);
 }

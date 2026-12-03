@@ -512,6 +512,79 @@ TEST(Models, ArcGisParsersReadEitherFeatureShape) {
 	}
 }
 
+TEST(Models, GeometryUsesCoordinatesWhenRingsHoldsNone) {
+	// A producer may emit both keys and null the unused one (#77).
+	const std::string coordinates =
+		R"("type":"Polygon","coordinates":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]])";
+	for (const char* rings : {"null", "[]", R"("x")", "{}"}) {
+		const std::string geometry =
+			R"("geometry":{"rings":)" + std::string{rings} + "," + coordinates + "}";
+		const auto body = [&](std::string_view fields) {
+			return R"({"features":[{"properties":)" + std::string{fields} + "," + geometry + "}]}";
+		};
+		const WatchPayload watches = parse_watches(body(R"({"type":"TOR","number":139})"));
+		ASSERT_EQ(watches.watches.size(), 1u) << rings;
+		EXPECT_EQ(watches.watches[0].rings.size(), 1u) << rings;
+
+		const Day48OutlookPayload day4 = parse_day4_8(body(R"({"dn":15})"), 4);
+		ASSERT_EQ(day4.features.size(), 1u) << rings;
+		EXPECT_EQ(day4.features[0].rings.size(), 1u) << rings;
+
+		const ConditionalIntensityPayload ci =
+			parse_conditional_intensity(body(R"({"LABEL":"CIG2"})"), 1, "tornado");
+		ASSERT_EQ(ci.features.size(), 1u) << rings;
+		EXPECT_EQ(ci.features[0].rings.size(), 1u) << rings;
+
+		const FireWeatherPayload fire =
+			parse_fire_weather(body(R"({"dn":8})"), 1, FireWeatherLayer::Outlook);
+		ASSERT_EQ(fire.features.size(), 1u) << rings;
+		EXPECT_EQ(fire.features[0].rings.size(), 1u) << rings;
+
+		const MesoscalePayload md = parse_mesoscale_discussions(body(R"({"name":"MD 0746"})"));
+		ASSERT_EQ(md.discussions.size(), 1u) << rings;
+		EXPECT_EQ(md.discussions[0].rings.size(), 1u) << rings;
+	}
+
+	// Esri rings that hold a polygon still win over coordinates.
+	const WatchPayload both = parse_watches(
+		R"({"features":[{"properties":{"number":1},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]],)" +
+		coordinates + "}}]}");
+	ASSERT_EQ(both.watches.size(), 1u);
+	ASSERT_EQ(both.watches[0].rings.size(), 1u);
+	EXPECT_EQ(both.watches[0].rings[0].front().lon, 0.0);
+}
+
+TEST(Models, FeatureFieldsFallBackToAttributesWhenPropertiesHoldNone) {
+	// Same shape as #77: a null `properties` must not hide Esri `attributes`.
+	const char* const geometry = R"("geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]})";
+	for (const char* properties : {"null", "[]", R"("x")"}) {
+		const auto body = [&](std::string_view attributes) {
+			return R"({"features":[{"properties":)" + std::string{properties} +
+				   R"(,"attributes":)" + std::string{attributes} + "," + geometry + "}]}";
+		};
+		const WatchPayload watches = parse_watches(body(R"({"number":139})"));
+		ASSERT_EQ(watches.watches.size(), 1u) << properties;
+		EXPECT_EQ(watches.watches[0].number, 139) << properties;
+
+		const Day48OutlookPayload day4 = parse_day4_8(body(R"({"dn":15})"), 4);
+		ASSERT_EQ(day4.features.size(), 1u) << properties;
+		EXPECT_DOUBLE_EQ(day4.features[0].probability, 0.15) << properties;
+
+		const ConditionalIntensityPayload ci =
+			parse_conditional_intensity(body(R"({"LABEL":"CIG2"})"), 1, "tornado");
+		ASSERT_EQ(ci.features.size(), 1u) << properties;
+		EXPECT_EQ(ci.features[0].cig_level, 2) << properties;
+
+		const FireWeatherPayload fire =
+			parse_fire_weather(body(R"({"dn":8})"), 1, FireWeatherLayer::Outlook);
+		ASSERT_EQ(fire.features.size(), 1u) << properties;
+		EXPECT_EQ(fire.features[0].label, "CRIT") << properties;
+
+		const MesoscalePayload md = parse_mesoscale_discussions(body(R"({"name":"MD 0746"})"));
+		ASSERT_EQ(md.discussions.size(), 1u) << properties;
+	}
+}
+
 TEST(Models, WatchNumbersThatAreNotFiniteIntegersBecomeZero) {
 	// A plain cast of inf or 1e300 to int32 is undefined behavior.
 	const WatchPayload p = parse_watches(R"({"features":[

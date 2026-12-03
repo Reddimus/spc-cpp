@@ -88,8 +88,8 @@ glz::expected<Json, std::string> parse_owned_root(const std::string& body);
 /// public `parse_*` contract.
 Json parse_root_or_throw(std::string_view body);
 
-/// A feature's fields: GeoJSON `properties` or Esri `attributes`, or null
-/// when they are missing or not an object.
+/// A feature's fields: the first of GeoJSON `properties` and Esri
+/// `attributes` that is an object, or null when neither is.
 const Json* feature_fields(const Json& feature);
 
 /// The points Web Mercator projection may still add to one payload: one
@@ -100,10 +100,10 @@ struct ProjectionBudget {
 };
 
 /// One per response: shares the collection reference and projection budget
-/// across all features, accepting Esri rings or GeoJSON coordinates. The
-/// budget is the payload's. A caller that builds one payload from several
-/// responses passes the same `shared` budget for each; otherwise the response
-/// is the payload and the parser uses its own.
+/// across all features. Reads Esri `rings` when that is a non-empty array, and
+/// GeoJSON `coordinates` otherwise. The budget is the payload's. A caller that
+/// builds one payload from several responses passes the same `shared` budget
+/// for each; otherwise the response is the payload and the parser uses its own.
 class PayloadGeometryParser {
 public:
 	explicit PayloadGeometryParser(const Json& root, ProjectionBudget* shared = nullptr);
