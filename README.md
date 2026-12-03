@@ -83,7 +83,7 @@ project(myapp LANGUAGES CXX)
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
-    GIT_TAG v0.4.16
+    GIT_TAG v0.4.17
 )
 FetchContent_MakeAvailable(spc_cpp)
 add_executable(myapp main.cpp)

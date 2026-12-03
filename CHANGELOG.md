@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-03
+
 ### Fixed
 
 - A watch, mesoscale discussion, Day 4-8, conditional-intensity, or
