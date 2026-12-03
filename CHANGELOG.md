@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-03
+
 ### Fixed
 
 - `ArcGISClient::query_categorical` and `query_probabilistic` share one
