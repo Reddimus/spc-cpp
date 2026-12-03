@@ -6,6 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `ArcGISClient::query_categorical` and `query_probabilistic` share one
+  projection budget across every page of a call, as the other paged queries
+  do. Since 0.4.17 they read Esri rings, and each page got its own
+  one-million-point budget.
+
+### Documentation
+
+- `StaticFeedClient::day4_8` notes that SPC sometimes leaves the previous
+  day's Day 4-8 files up, so callers should check `issued_at`.
+
 ## [0.4.17] - 2026-12-03
 
 ### Fixed
