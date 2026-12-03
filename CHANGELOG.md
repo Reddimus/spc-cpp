@@ -26,6 +26,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Upper-case `DN`, as the static SPC feeds spell it, is read wherever `dn` is.
 - A storm report with no Point and only one of the `lon`/`lat` properties gets
   no location, (0, 0), instead of a made-up point such as (lon, 0).
+- `HttpClient::get` returns `InvalidRequest` when libcurl refuses a request
+  option, such as a URL over its 8 MB limit, and `ParseError` when libcurl runs
+  out of memory. Both used to be a retryable `NetworkError`, so the same
+  request was sent again with backoff.
+
+### Documentation
+
+- `ClientConfig::max_response_bytes` notes that parsing briefly needs about 10
+  times the body in memory for SPC and IEM data.
 
 ## [0.4.16] - 2026-12-01
 

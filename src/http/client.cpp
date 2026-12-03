@@ -191,14 +191,28 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 	// an older runtime libcurl rejects CURLOPT_PROTOCOLS_STR and would then
 	// happily read file:// URLs.
 	const long verify = config.verify_ssl ? 1L : 0L;
-	const bool configured =
-		curl_easy_setopt(curl, CURLOPT_URL, url.c_str()) == CURLE_OK &&
-		curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https") == CURLE_OK &&
-		curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, redirects) == CURLE_OK &&
-		curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verify) == CURLE_OK &&
-		curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verify * 2L) == CURLE_OK;
-	if (!configured) {
-		return std::unexpected(Error::network("libcurl rejected a required transport option"));
+	CURLcode set = curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+	if (set == CURLE_OK) {
+		set = curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+	}
+	if (set == CURLE_OK) {
+		set = curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, redirects);
+	}
+	if (set == CURLE_OK) {
+		set = curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verify);
+	}
+	if (set == CURLE_OK) {
+		set = curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verify * 2L);
+	}
+	// A rejected option, such as a URL over libcurl's length limit, is
+	// rejected again on every attempt, so it is not a retryable NetworkError.
+	if (set == CURLE_OUT_OF_MEMORY) {
+		return std::unexpected(Error::parse("out of memory while configuring the request"));
+	}
+	if (set != CURLE_OK) {
+		return std::unexpected(
+			Error::invalid_request(std::string{"libcurl rejected a required transport option: "} +
+								   curl_easy_strerror(set)));
 	}
 
 	BodySink sink;
@@ -233,6 +247,9 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 		}
 		if (rc == CURLE_TOO_MANY_REDIRECTS) {
 			return std::unexpected(Error::server(std::move(message)));
+		}
+		if (rc == CURLE_OUT_OF_MEMORY) {
+			return std::unexpected(Error::parse(std::move(message)));
 		}
 		return std::unexpected(Error::network(std::move(message)));
 	}

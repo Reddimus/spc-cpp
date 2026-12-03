@@ -9,6 +9,7 @@
 #include "spc/version.hpp"
 #include "support/fixtures.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -1016,6 +1017,22 @@ TEST(ClientErrors, UnsupportedEsriProjectionBecomesParseError) {
 	const Result<FireWeatherPayload> result = client.query_fire_weather(1);
 	ASSERT_FALSE(result);
 	EXPECT_EQ(result.error().code, ErrorCode::ParseError);
+}
+
+TEST(ArchiveClientLimits, SendsTwoRequestsAtOnceThenOnePerSecond) {
+	// IEM is a courtesy service; api.hpp promises 2 burst, then 1 per second.
+	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	transport->responses.assign(3, {200, R"({"features":[]})", {}});
+	const ArchiveClient client{transport};
+	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+
+	ASSERT_TRUE(client.watches());
+	ASSERT_TRUE(client.watches());
+	ASSERT_TRUE(client.watches());
+
+	EXPECT_EQ(transport->requests.size(), 3u);
+	// Only a lower bound: CI machines oversleep.
+	EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{900});
 }
 
 // ===== ArchiveClient (IEM) URLs =====
