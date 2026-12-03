@@ -201,12 +201,11 @@ using LayerUrls = std::map<std::string, std::string, std::less<>>;
 
 // The query URL of every layer in the checked-in layer contract, keyed by
 // "<service>/<layer name>". tools/verify_arcgis_metadata.py checks that file
-// against NOAA's live metadata, so these tests tie routing to the live table.
+// against NOAA's live metadata, so routing follows the live layer table.
 LayerUrls contract_layer_urls() {
 	LayerUrls urls;
 	const glz::expected<detail::Json, std::string> root =
 		detail::parse_root(test::read_fixture("arcgis_layers_2026-09-03.json"));
-	EXPECT_TRUE(root.has_value());
 	const detail::Json* services = root ? detail::lookup(*root, "services") : nullptr;
 	if (services == nullptr || !services->is_array()) {
 		ADD_FAILURE() << "the layer contract has no services array";
