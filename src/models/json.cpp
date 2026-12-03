@@ -150,7 +150,7 @@ double normalized_probability(const Json& obj) {
 		value = try_json_number_or_numeric_string(obj, "label");
 	}
 	if (!value) {
-		value = dn_value(obj);
+		value = try_json_number_or_numeric_string(obj, "dn");
 	}
 	if (!value) {
 		return 0.0;

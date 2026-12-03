@@ -582,17 +582,36 @@ TEST(Models, AreasDroppedForTheirFieldsAreNotParsed) {
 		parse_fire_weather(body(R"({"dn":150})", R"({"dn":15})"), 3, FireWeatherLayer::Outlook)
 			.features.size(),
 		1u);
+
+	// Projected, each of these 300 dropped areas would add 3,799 points and
+	// together overrun the one-million-point budget.
+	const auto mercator = [](std::string_view dropped) {
+		std::string features;
+		for (int i = 0; i < 300; ++i) {
+			features += std::format(
+				R"({{"attributes":{},"geometry":{{"rings":[[[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],[-19000000,-19000000]]]}}}},)",
+				dropped);
+		}
+		features +=
+			R"({"attributes":{"dn":15},"geometry":{"rings":[[[0,100000],[100000,100000],[100000,0],[0,0],[0,100000]]]}})";
+		return std::format(R"({{"spatialReference":{{"wkid":3857}},"features":[{}]}})", features);
+	};
+	EXPECT_EQ(parse_day4_8(mercator(R"({"dn":0})"), 4).features.size(), 1u);
+	EXPECT_EQ(
+		parse_fire_weather(mercator(R"({"dn":150})"), 3, FireWeatherLayer::Outlook).features.size(),
+		1u);
 }
 
 TEST(Models, EmptyGeometrySpatialReferenceDefersToTheCollection) {
-	// `{}` names no reference, so it must not override a supported one.
+	// `{}` names no reference, so the collection's Web Mercator applies: 100 km
+	// east is about 0.898 degrees, not 100,000.
 	for (const char* local : {"{}", R"({"wkid":null})", "null"}) {
 		const std::string body = std::format(
-			R"({{"spatialReference":{{"wkid":4326}},"features":[{{"attributes":{{"dn":15}},"geometry":{{"spatialReference":{},"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}}}]}})",
+			R"({{"spatialReference":{{"wkid":3857}},"features":[{{"attributes":{{"dn":15}},"geometry":{{"spatialReference":{},"rings":[[[0,100000],[100000,100000],[100000,0],[0,0],[0,100000]]]}}}}]}})",
 			local);
 		const Day48OutlookPayload p = parse_day4_8(body, 4);
 		ASSERT_EQ(p.features.size(), 1u) << local;
-		EXPECT_EQ(p.features[0].rings[0][1].lon, 1.0) << local;
+		EXPECT_NEAR(p.features[0].rings[0][1].lon, 0.8983152841195214, 1e-9) << local;
 	}
 	// A collection's `{}` likewise names nothing, like no reference at all.
 	const Day48OutlookPayload unreferenced = parse_day4_8(
@@ -608,7 +627,18 @@ TEST(Models, EmptyGeometrySpatialReferenceDefersToTheCollection) {
 		std::runtime_error);
 }
 
-TEST(Models, UpperCaseDnReadsLikeLowerCase) {
+TEST(Models, StaticProbabilityFilesSkipConditionalIntensityAreas) {
+	// SPC's static tornado file also carries a CIG1 area (DN 2). Its DN is a
+	// band code, not a 2% probability.
+	const ProbOutlookPayload p =
+		parse_probabilistic(read_fixture("day1otlk_torn.nolyr.geojson"), 1, "tornado");
+	ASSERT_EQ(p.features.size(), 3u);
+	EXPECT_DOUBLE_EQ(p.features[0].probability, 0.02);
+	EXPECT_DOUBLE_EQ(p.features[1].probability, 0.05);
+	EXPECT_DOUBLE_EQ(p.features[2].probability, 0.10);
+}
+
+TEST(Models, UpperCaseDnNamesABandThatHasNoLabel) {
 	// Static SPC feeds spell it DN, as they spell LABEL, ISSUE, and VALID.
 	const auto body = [](std::string_view fields) {
 		return std::format(
@@ -619,20 +649,10 @@ TEST(Models, UpperCaseDnReadsLikeLowerCase) {
 	ASSERT_EQ(cat.features.size(), 1u);
 	EXPECT_EQ(cat.features[0].label, "SLGT");
 
-	const ProbOutlookPayload prob = parse_probabilistic(body(R"({"DN":15})"), 1, "hail");
-	ASSERT_EQ(prob.features.size(), 1u);
-	EXPECT_DOUBLE_EQ(prob.features[0].probability, 0.15);
-
-	const Day48OutlookPayload day4 = parse_day4_8(body(R"({"DN":15})"), 4);
-	ASSERT_EQ(day4.features.size(), 1u);
-	EXPECT_DOUBLE_EQ(day4.features[0].probability, 0.15);
-
 	const FireWeatherPayload fire =
 		parse_fire_weather(body(R"({"DN":8})"), 1, FireWeatherLayer::Outlook);
 	ASSERT_EQ(fire.features.size(), 1u);
 	EXPECT_EQ(fire.features[0].label, "CRIT");
-	EXPECT_TRUE(parse_fire_weather(body(R"({"DN":0,"LABEL":"ELEV"})"), 1, FireWeatherLayer::Outlook)
-					.features.empty());
 }
 
 TEST(Models, StormReportPropertyCoordinatesNeedBothHalves) {

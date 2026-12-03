@@ -214,12 +214,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Reuse built curl and zlib instead of compiling them every run. vcpkg
-      # checks each package's ABI hash, so a stale entry is rebuilt, not used.
+      # Reuse built curl and zlib instead of compiling them every run. vcpkg's
+      # ABI hash covers the image's compiler, so key on the image too: a new
+      # image then saves fresh packages instead of rebuilding them every run.
+      - name: Read the runner image version
+        id: image
+        shell: pwsh
+        run: '"version=$env:ImageVersion" >> $env:GITHUB_OUTPUT'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vcpkg-cache
-          key: vcpkg-x64-windows-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-x64-windows-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-x64-windows-
       - name: Configure
         shell: pwsh

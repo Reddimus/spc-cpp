@@ -53,7 +53,9 @@ std::optional<double> try_json_number_or_numeric_string(const Json& obj, const c
 double json_number_or_numeric_string(const Json& obj, const char* key);
 
 /// The `dn` band code, or `DN` as the static SPC feeds spell it; nullopt when
-/// neither is a readable number.
+/// neither is a readable number. Only for naming a band that has no label:
+/// static probability files give conditional-intensity areas a `DN` too, so
+/// it is never read as a probability.
 std::optional<double> dn_value(const Json& obj);
 
 /// The LABEL/label/dn probability normalized to [0, 1]. Values above 1 are

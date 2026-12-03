@@ -261,6 +261,17 @@ TEST(ClientParity, StaticFeedAndArchiveMatchTheirParsers) {
 	}
 
 	{
+		const std::string fixture = "day1otlk_torn.nolyr.geojson";
+		const std::string body = read_fixture(fixture);
+		const ProbOutlookPayload parsed = parse_probabilistic(body, 1, "tornado");
+		comparisons.check(
+			fixture, text(parsed),
+			via_client<StaticFeedClient, ProbOutlookPayload>(
+				body, [](const StaticFeedClient& c) { return c.day_probabilistic(1, "tornado"); }),
+			parsed.features.empty());
+	}
+
+	{
 		const std::string fixture = "day4prob.nolyr.geojson";
 		const std::string body = read_fixture(fixture);
 		const Day48OutlookPayload parsed = parse_day4_8(body, 4);
@@ -293,8 +304,8 @@ TEST(ClientParity, StaticFeedAndArchiveMatchTheirParsers) {
 						  parsed.reports.empty());
 	}
 
-	EXPECT_EQ(comparisons.total, 7U);
-	EXPECT_EQ(comparisons.nonempty, 7U);
+	EXPECT_EQ(comparisons.total, 8U);
+	EXPECT_EQ(comparisons.nonempty, 8U);
 }
 
 /// What parse_categorical throws for `body`, or "" if it does not throw.

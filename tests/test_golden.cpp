@@ -102,6 +102,8 @@ const std::vector<GoldenCase> kCases = {
 	 [](std::string_view body) {
 		 return to_text(parse_conditional_intensity(body, 1, "tornado"));
 	 }},
+	{"day1otlk_torn.nolyr.geojson",
+	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "tornado")); }},
 	{"day4prob.nolyr.geojson",
 	 [](std::string_view body) { return to_text(parse_day4_8(body, 4)); }},
 	{"arcgis_day4_8_nonempty.synthetic.json",

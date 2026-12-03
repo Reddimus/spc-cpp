@@ -1019,20 +1019,31 @@ TEST(ClientErrors, UnsupportedEsriProjectionBecomesParseError) {
 	EXPECT_EQ(result.error().code, ErrorCode::ParseError);
 }
 
+/// Records when each request arrives.
+class TimedTransport final : public HttpTransport {
+public:
+	mutable std::vector<std::chrono::steady_clock::time_point> arrivals;
+
+	[[nodiscard]] Result<HttpResponse> get(std::string_view /*path*/) const override {
+		arrivals.push_back(std::chrono::steady_clock::now());
+		return HttpResponse{200, R"({"features":[]})", {}};
+	}
+};
+
 TEST(ArchiveClientLimits, SendsTwoRequestsAtOnceThenOnePerSecond) {
 	// IEM is a courtesy service; api.hpp promises 2 burst, then 1 per second.
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(3, {200, R"({"features":[]})", {}});
+	std::shared_ptr<TimedTransport> transport = std::make_shared<TimedTransport>();
 	const ArchiveClient client{transport};
-	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 
-	ASSERT_TRUE(client.watches());
-	ASSERT_TRUE(client.watches());
-	ASSERT_TRUE(client.watches());
+	for (int i = 0; i < 3; ++i) {
+		ASSERT_TRUE(client.watches());
+	}
 
-	EXPECT_EQ(transport->requests.size(), 3u);
-	// Only a lower bound: CI machines oversleep.
-	EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{900});
+	ASSERT_EQ(transport->arrivals.size(), 3u);
+	// The burst doesn't wait at all, so half a second of slack can't flake;
+	// the third request has only a lower bound, since CI machines oversleep.
+	EXPECT_LT(transport->arrivals[1] - transport->arrivals[0], std::chrono::milliseconds{500});
+	EXPECT_GE(transport->arrivals[2] - transport->arrivals[0], std::chrono::milliseconds{900});
 }
 
 // ===== ArchiveClient (IEM) URLs =====
