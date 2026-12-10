@@ -1,0 +1,20 @@
+/**
+@example parse_outlook.cpp
+Parse a saved categorical outlook with no network access.
+
+@example arcgis.cpp
+Day 1 categorical and tornado outlooks, and active mesoscale discussions, from
+NOAA's ArcGIS services.
+
+@example static_feed.cpp
+Day 1 categorical outlook from SPC's static GeoJSON feed.
+
+@example fire_weather.cpp
+Fire-weather outlooks for days 1 to 3.
+
+@example watches.cpp
+SPC watches in effect now, and on a past date, via IEM.
+
+@example archive.cpp
+Storm reports from one NWS office over one day, via IEM.
+*/

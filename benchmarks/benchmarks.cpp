@@ -250,8 +250,8 @@ void register_benchmarks() {
 	parse_benchmark("storm_reports", "iem_storm_reports.json",
 					[](std::string_view body) { return spc::parse_storm_reports(body); });
 
-	// The parse fixtures, plus the Esri copy of the categorical outlook:
-	// parse_categorical reads only GeoJSON.
+	// The parse fixtures, plus the Esri copy of the categorical outlook to
+	// compare the two formats.
 	for (const std::string_view fixture : {
 			 "arcgis_day1_categorical.geojson",
 			 "arcgis_day1_categorical.esri.json",

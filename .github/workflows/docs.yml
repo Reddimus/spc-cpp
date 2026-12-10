@@ -4,11 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  # After a release, so the site gains the new tag. This runs on main, the
+  # only ref allowed to deploy to the github-pages environment.
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- tag pushes only; builds main and tags, reads nothing from the run
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
-# Builds the API reference from the headers' `///` comments and fails on any
-# Doxygen warning, such as an undocumented public symbol. Main publishes it to
-# GitHub Pages.
+# Builds the API reference from the README and the headers' `///` comments,
+# and fails on any Doxygen warning, such as an undocumented public symbol.
+# Main publishes it to GitHub Pages, with each release under /<tag>/.
 permissions:
   contents: read
 
@@ -20,12 +25,14 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the release tags, for the published site
       # Ubuntu 24.04's package, Doxygen 1.9.8. Other versions can warn about
       # different things, so check locally with this one.
       - name: Install Doxygen
@@ -34,10 +41,24 @@ jobs:
           sudo apt-get install -y --no-install-recommends doxygen
       - name: Build the reference
         run: make docs
-      # Also on pull requests, so reviewers can download the pages.
+        env:
+          SPC_DOCS_VERSION: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
+      # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
+      # existed are skipped.
+      - name: Add each release
+        if: github.event_name != 'pull_request'
+        run: |
+          mv build-docs/html build-docs/site
+          for tag in $(git tag -l 'v*'); do
+            git cat-file -e "$tag:docs/Doxyfile" 2>/dev/null || continue
+            git worktree add -q --detach "build-docs/src/$tag" "$tag"
+            (cd "build-docs/src/$tag" && SPC_DOCS_VERSION="$tag" doxygen docs/Doxyfile)
+            mv "build-docs/src/$tag/build-docs/html" "build-docs/site/$tag"
+          done
+      # Pull requests upload the reference too, so reviewers can download it.
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: build-docs/html
+          path: ${{ github.event_name == 'pull_request' && 'build-docs/html' || 'build-docs/site' }}
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
