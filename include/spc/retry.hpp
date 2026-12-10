@@ -24,16 +24,18 @@ namespace spc {
 /// When and how often to retry. The SPC and ArcGIS clients use the defaults;
 /// `ArchiveClient` uses a slower policy because IEM is a courtesy service.
 struct RetryPolicy {
-	std::chrono::milliseconds initial_delay{200};
-	std::chrono::milliseconds max_delay{30000};
-	double backoff_multiplier{2.0};
-	double jitter_factor{0.1};	  ///< delay is scaled by a random factor in [1 - j, 1 + j]
-	std::uint8_t max_attempts{3}; ///< total tries; 0 is treated as 1
-	bool retry_on_network_error{true};
-	bool retry_on_rate_limit{true};	  ///< HTTP 429 and 503
-	bool retry_on_server_error{true}; ///< other HTTP 5xx
+	std::chrono::milliseconds initial_delay{200}; ///< wait before the first retry
+	std::chrono::milliseconds max_delay{30000};	  ///< cap on any wait, `Retry-After` included
+	double backoff_multiplier{2.0};				  ///< each wait is the last one times this
+	double jitter_factor{0.1};		   ///< delay is scaled by a random factor in [1 - j, 1 + j]
+	std::uint8_t max_attempts{3};	   ///< total tries; 0 is treated as 1
+	bool retry_on_network_error{true}; ///< connection, TLS, and timeout failures
+	bool retry_on_rate_limit{true};	   ///< HTTP 429 and 503
+	bool retry_on_server_error{true};  ///< other HTTP 5xx
 };
 
+/// True when `policy` retries this status: 429 and 503 as rate limits, other
+/// 5xx as server errors.
 [[nodiscard]] inline bool should_retry(const HttpResponse& response,
 									   const RetryPolicy& policy) noexcept {
 	if (response.status_code == 429 || response.status_code == 503) {
@@ -43,6 +45,7 @@ struct RetryPolicy {
 		   response.status_code < 600;
 }
 
+/// True for an `ErrorCode::NetworkError` when `policy` retries those.
 [[nodiscard]] inline bool should_retry(const Error& error, const RetryPolicy& policy) noexcept {
 	return policy.retry_on_network_error && error.code == ErrorCode::NetworkError;
 }

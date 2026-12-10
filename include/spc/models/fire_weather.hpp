@@ -19,21 +19,23 @@ enum class FireWeatherLayer : std::uint8_t {
 	WindLowHumidity, ///< days 3-8
 };
 
+/// One fire-weather area.
 struct FireWeatherFeature {
-	std::int32_t day = 0;
-	FireWeatherLayer layer{FireWeatherLayer::Outlook};
-	std::string label;		   ///< e.g. "ELEV", "CRIT", "EXTM", "IDRT", "SDRT"
-	std::uint8_t severity = 0; ///< ELEV 1, CRIT 2, EXTM 3; 0 otherwise
-	double probability = 0.0;  ///< days 3-8, normalized to [0, 1]
-	std::vector<Polygon> rings;
-	std::string issued_at;
-	std::string valid_from;
-	std::string valid_until;
+	std::int32_t day = 0;							   ///< 1..8
+	FireWeatherLayer layer{FireWeatherLayer::Outlook}; ///< the NOAA layer it came from
+	std::string label;			///< e.g. "ELEV", "CRIT", "EXTM", "IDRT", "SDRT"
+	std::uint8_t severity = 0;	///< ELEV 1, CRIT 2, EXTM 3; 0 otherwise
+	double probability = 0.0;	///< days 3-8, normalized to [0, 1]; 0 on days 1-2
+	std::vector<Polygon> rings; ///< every polygon in the area
+	std::string issued_at;		///< UTC, e.g. "2026-05-17T06:10:00Z"; empty if not given
+	std::string valid_from;		///< start of the period covered, UTC; empty if not given
+	std::string valid_until;	///< end of the period covered, UTC; empty if not given
 };
 
+/// A day's fire-weather areas.
 struct FireWeatherPayload {
-	std::int32_t day = 0;
-	std::vector<FireWeatherFeature> features;
+	std::int32_t day = 0;					  ///< 1..8
+	std::vector<FireWeatherFeature> features; ///< empty when no area is drawn
 };
 
 /// ELEV 1, CRIT 2, EXTM 3. Dry-thunderstorm labels and anything else map to 0.

@@ -26,7 +26,9 @@ public:
 		: page_size_(page_size > 0 ? page_size : 2000),
 		  max_pages_(max_pages > 0 ? max_pages : 100) {}
 
+	/// Records asked for per page, after the fallback to 2000.
 	[[nodiscard]] std::int32_t page_size() const noexcept { return page_size_; }
+	/// Most pages fetched, after the fallback to 100.
 	[[nodiscard]] std::int32_t max_pages() const noexcept { return max_pages_; }
 
 	/// `resultOffset` for the next request.
@@ -36,7 +38,7 @@ public:
 	[[nodiscard]] bool has_more() const noexcept { return has_more_; }
 
 	/// True when paging stopped at `max_pages` while the server still reported
-	/// truncation, i.e. the result is incomplete.
+	/// truncation, so the result is incomplete.
 	[[nodiscard]] bool page_limit_reached() const noexcept {
 		return server_truncated_ && pages_fetched_ >= max_pages_;
 	}

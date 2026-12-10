@@ -34,12 +34,16 @@ namespace spc {
 /// `ErrorCode::FeedUnavailable` (see `Error::is_feed_unavailable()`).
 class StaticFeedClient {
 public:
+	/// Send requests through a new HttpClient built from `config`.
 	explicit StaticFeedClient(ClientConfig config = {});
 	/// Use `transport` for every request; nullptr means a default HttpClient.
 	explicit StaticFeedClient(std::shared_ptr<HttpTransport> transport);
 	~StaticFeedClient();
+	///@{
+	/// A moved-from client may only be assigned to or destroyed.
 	StaticFeedClient(StaticFeedClient&&) noexcept;
 	StaticFeedClient& operator=(StaticFeedClient&&) noexcept;
+	///@}
 	StaticFeedClient(const StaticFeedClient&) = delete;
 	StaticFeedClient& operator=(const StaticFeedClient&) = delete;
 
@@ -63,17 +67,19 @@ private:
 	std::unique_ptr<Impl> impl_;
 };
 
-/// Parameters for a raw ArcGIS layer `query`. Values are percent-encoded.
+/// Parameters for a raw ArcGIS layer `query`. The client percent-encodes each
+/// value.
 struct QueryParams {
-	std::string where{"1=1"};
+	std::string where{"1=1"};  ///< SQL WHERE clause on the layer's fields; "1=1" is all
 	std::string geometry;	   ///< optional spatial filter (Esri JSON)
-	std::string geometry_type; ///< e.g. "esriGeometryEnvelope"
+	std::string geometry_type; ///< Esri type of `geometry`, such as "esriGeometryEnvelope"
+	/// How a feature must relate to `geometry`; sent only with it.
 	std::string spatial_rel{"esriSpatialRelIntersects"};
-	std::string out_fields{"*"};
+	std::string out_fields{"*"}; ///< comma-separated field names; "*" is all
 	/// e.g. "objectid", which keeps pages stable while paging. Empty omits it.
 	std::string order_by_fields;
-	bool return_geometry{true};
-	std::string f{"json"}; ///< "json" (Esri), "pjson", or "geojson"
+	bool return_geometry{true}; ///< false returns attributes only
+	std::string f{"json"};		///< "json" (Esri), "pjson", or "geojson"
 };
 
 /// The NOAA MapServers `ArcGISClient::query_layer` can reach.
@@ -98,12 +104,16 @@ enum class ArcGISService : std::uint8_t {
 /// transport's to bound.
 class ArcGISClient {
 public:
+	/// Send requests through a new HttpClient built from `config`.
 	explicit ArcGISClient(ClientConfig config = {});
 	/// Use `transport` for every request; nullptr means a default HttpClient.
 	explicit ArcGISClient(std::shared_ptr<HttpTransport> transport);
 	~ArcGISClient();
+	///@{
+	/// A moved-from client may only be assigned to or destroyed.
 	ArcGISClient(ArcGISClient&&) noexcept;
 	ArcGISClient& operator=(ArcGISClient&&) noexcept;
+	///@}
 	ArcGISClient(const ArcGISClient&) = delete;
 	ArcGISClient& operator=(const ArcGISClient&) = delete;
 
@@ -148,20 +158,24 @@ private:
 /// 5 s) and retried with a slower backoff.
 class ArchiveClient {
 public:
+	/// Send requests through a new HttpClient built from `config`.
 	explicit ArchiveClient(ClientConfig config = {});
 	/// Use `transport` for every request; nullptr means a default HttpClient.
 	explicit ArchiveClient(std::shared_ptr<HttpTransport> transport);
 	~ArchiveClient();
+	///@{
+	/// A moved-from client may only be assigned to or destroyed.
 	ArchiveClient(ArchiveClient&&) noexcept;
 	ArchiveClient& operator=(ArchiveClient&&) noexcept;
+	///@}
 	ArchiveClient(const ArchiveClient&) = delete;
 	ArchiveClient& operator=(const ArchiveClient&) = delete;
 
 	/// Watches in effect now, or at `timestamp` ("YYYYMMDDHHMM", UTC).
 	[[nodiscard]] Result<WatchPayload> watches(std::string_view timestamp = {}) const;
 
-	/// Storm reports between two ISO 8601 times (e.g. "2024-04-26T12:00Z"),
-	/// optionally for one NWS office (e.g. "ICT").
+	/// Storm reports between two ISO 8601 times such as "2024-04-26T12:00Z",
+	/// optionally for one NWS office such as "ICT".
 	[[nodiscard]] Result<StormReportPayload> storm_reports(std::string_view start_iso,
 														   std::string_view end_iso,
 														   std::string_view wfo = {}) const;

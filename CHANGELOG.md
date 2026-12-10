@@ -23,6 +23,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `make coverage` works with lcov 2.0 and GCC 15. It now reports on `src/` and
   `include/` only, leaving out the test files that lcov rejected (#88).
 
+### Documentation
+
+- An API reference built from the headers is published at
+  <https://reddimus.github.io/spc-cpp/>, and CI fails when a public symbol is
+  undocumented. Payload fields now give their units, ranges, and time format.
+
 ## [0.4.18] - 2026-12-03
 
 ### Fixed

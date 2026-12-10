@@ -6,15 +6,20 @@
 
 #include <string_view>
 
-// Macros, so they also work in #if.
 // NOLINTBEGIN(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum,cppcoreguidelines-macro-usage)
+///@{
+/// The headers' version, as macros so they also work in `#if`.
 #define SPC_VERSION_MAJOR 0
 #define SPC_VERSION_MINOR 4
 #define SPC_VERSION_PATCH 18
+///@}
 
+///@{
+/// Helpers that build SPC_VERSION_STRING.
 #define SPC_VERSION_STRINGIFY_(x) #x
 #define SPC_VERSION_STRINGIFY(x) SPC_VERSION_STRINGIFY_(x)
-/// e.g. "0.4.0"
+///@}
+/// The headers' version as a string literal such as "0.4.0".
 #define SPC_VERSION_STRING                   \
 	SPC_VERSION_STRINGIFY(SPC_VERSION_MAJOR) \
 	"." SPC_VERSION_STRINGIFY(SPC_VERSION_MINOR) "." SPC_VERSION_STRINGIFY(SPC_VERSION_PATCH)

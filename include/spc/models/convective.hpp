@@ -14,34 +14,36 @@ namespace spc {
 
 /// One Day 4-8 severe-weather probability area.
 struct Day48Feature {
-	std::int32_t day = 0;	  ///< 4..8
-	std::string label;		  ///< raw, e.g. "0.15"
-	double probability = 0.0; ///< [0, 1]
-	std::vector<Polygon> rings;
-	std::string issued_at;
-	std::string valid_from;
-	std::string valid_until;
+	std::int32_t day = 0;		///< 4..8
+	std::string label;			///< raw, e.g. "0.15"
+	double probability = 0.0;	///< (0, 1]; SPC draws 0.15 and 0.30
+	std::vector<Polygon> rings; ///< every polygon at this probability
+	std::string issued_at;		///< UTC, e.g. "2026-05-17T06:10:00Z"; empty if not given
+	std::string valid_from;		///< start of the period covered, UTC; empty if not given
+	std::string valid_until;	///< end of the period covered, UTC; empty if not given
 };
 
+/// A Day 4-8 outlook for one day.
 struct Day48OutlookPayload {
-	std::int32_t day = 0;
-	std::vector<Day48Feature> features;
+	std::int32_t day = 0;				///< 4..8
+	std::vector<Day48Feature> features; ///< often empty: SPC draws areas only when confident
 };
 
 /// One conditional-intensity group ("CIG1".."CIG3").
 struct ConditionalIntensityFeature {
 	std::string label;			///< raw, e.g. "CIG1"
-	std::uint8_t cig_level = 0; ///< 1..3; 0 if unknown
-	std::vector<Polygon> rings;
-	std::string issued_at;
-	std::string valid_from;
-	std::string valid_until;
+	std::uint8_t cig_level = 0; ///< 1..3, higher is stronger if the hazard occurs; 0 if unknown
+	std::vector<Polygon> rings; ///< every polygon in the group
+	std::string issued_at;		///< UTC, e.g. "2026-05-17T06:10:00Z"; empty if not given
+	std::string valid_from;		///< start of the period covered, UTC; empty if not given
+	std::string valid_until;	///< end of the period covered, UTC; empty if not given
 };
 
+/// A day's conditional-intensity outlook for one hazard.
 struct ConditionalIntensityPayload {
-	std::int32_t day = 0;
-	std::string hazard; ///< "tornado", "hail", "wind", or "severe"
-	std::vector<ConditionalIntensityFeature> features;
+	std::int32_t day = 0;							   ///< 1..3
+	std::string hazard;								   ///< "tornado", "hail", "wind", or "severe"
+	std::vector<ConditionalIntensityFeature> features; ///< empty when SPC drew no groups
 };
 
 /// "CIG1", "CIG2", "CIG3" to 1, 2, 3. Returns 0 for anything else.
