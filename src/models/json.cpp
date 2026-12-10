@@ -199,6 +199,29 @@ std::optional<LonLat> read_point(const Json& point) {
 	return LonLat{xy[0].get<double>(), xy[1].get<double>()};
 }
 
+namespace {
+
+/// A ring's points, or no points when the ring or any of its points is
+/// unreadable: skipping one point would describe a different polygon.
+Polygon read_ring(const Json& ring) {
+	Polygon r;
+	if (!ring.is_array()) {
+		return r;
+	}
+	const glz::generic::array_t& points = ring.get_array();
+	r.reserve(points.size());
+	for (const glz::generic& point : points) {
+		const std::optional<LonLat> lon_lat = read_point(point);
+		if (!lon_lat) {
+			return {};
+		}
+		r.push_back(*lon_lat);
+	}
+	return r;
+}
+
+} // namespace
+
 std::vector<Polygon> parse_rings(const Json& geom) {
 	std::vector<Polygon> out;
 	const std::string type = json_string(geom, "type");
@@ -207,23 +230,6 @@ std::vector<Polygon> parse_rings(const Json& geom) {
 		return out;
 	}
 	const glz::generic::array_t& coords = coords_node->get_array();
-
-	auto parse_ring = [](const Json& ring) -> Polygon {
-		Polygon r;
-		if (!ring.is_array()) {
-			return r;
-		}
-		const glz::generic::array_t& ring_arr = ring.get_array();
-		r.reserve(ring_arr.size());
-		for (const glz::generic& pt : ring_arr) {
-			const std::optional<LonLat> point = read_point(pt);
-			if (!point) {
-				return {}; // skipping it would describe a different polygon
-			}
-			r.push_back(*point);
-		}
-		return r;
-	};
 
 	// Zero area also covers rings of fewer than three points.
 	auto push_if_valid = [&out](Polygon ring) {
@@ -235,14 +241,14 @@ std::vector<Polygon> parse_rings(const Json& geom) {
 
 	if (type == "Polygon") {
 		if (!coords.empty()) {
-			push_if_valid(parse_ring(coords[0])); // outer ring
+			push_if_valid(read_ring(coords[0])); // outer ring
 		}
 	} else if (type == "MultiPolygon") {
 		for (const glz::generic& poly : coords) {
 			if (poly.is_array()) {
 				const glz::generic::array_t& poly_arr = poly.get_array();
 				if (!poly_arr.empty()) {
-					push_if_valid(parse_ring(poly_arr[0])); // outer ring of each
+					push_if_valid(read_ring(poly_arr[0])); // outer ring of each
 				}
 			}
 		}
@@ -291,11 +297,11 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 	}
 	bool mercator = false;
 	if (reference != nullptr) {
-		const Json* id = lookup(*reference, "latestWkid");
-		if (id == nullptr || !id->is_number()) {
-			id = lookup(*reference, "wkid");
+		std::optional<double> id = try_json_number_or_numeric_string(*reference, "latestWkid");
+		if (!id) {
+			id = try_json_number_or_numeric_string(*reference, "wkid");
 		}
-		const double wkid = id != nullptr && id->is_number() ? id->get<double>() : 0.0;
+		const double wkid = id.value_or(0.0);
 		mercator = wkid == 3857 || wkid == 102100 || wkid == 102113;
 		if (!mercator && wkid != 4326 && wkid != 4269) {
 			throw std::runtime_error("Unsupported Esri spatial reference; request outSR=4326");
@@ -304,25 +310,14 @@ std::vector<Polygon> parse_esri_rings_with_budget(const Json& geom, const Json* 
 	const glz::generic::array_t& rings = rings_node->get_array();
 	out.reserve(rings.size());
 	for (const glz::generic& ring : rings) {
-		if (!ring.is_array()) {
-			continue;
-		}
-		const glz::generic::array_t& ring_arr = ring.get_array();
-		Polygon r;
-		r.reserve(ring_arr.size());
-		for (const glz::generic& pt : ring_arr) {
-			const std::optional<LonLat> point = read_point(pt);
-			if (!point) {
-				throw std::runtime_error("Invalid Esri coordinate point");
-			}
-			r.push_back(*point);
-		}
+		Polygon r = read_ring(ring);
 		if (mercator) {
 			validate_mercator(r); // Validate holes too, before the winding filter.
 		}
 		// Counter-clockwise (positive area in source coordinates) is an Esri hole;
-		// zero or non-finite area (fewer than 3 points, identical points, collinear
-		// vertices, or overflowed coordinates) is not a polygon.
+		// zero or non-finite area (an unreadable ring, fewer than 3 points,
+		// identical points, collinear vertices, or overflowed coordinates) is not
+		// a polygon.
 		const double area = ring_signed_area(r);
 		if (!std::isfinite(area) || area >= 0.0) {
 			continue;
@@ -471,12 +466,17 @@ PayloadGeometryParser::PayloadGeometryParser(const Json& root, ProjectionBudget*
 	: reference_(lookup(root, "spatialReference")), budget_(shared != nullptr ? shared : &own_) {}
 
 std::vector<Polygon> PayloadGeometryParser::parse(const Json& geometry) {
-	// Esri rings win only when they hold some; a null or empty `rings` beside
-	// GeoJSON coordinates is the unused shape, not an empty polygon.
+	// Esri rings win only when they hold a polygon. A `rings` beside GeoJSON
+	// coordinates that holds none, such as null or [[]], is the unused shape.
 	const Json* rings = lookup(geometry, "rings");
-	return rings != nullptr && rings->is_array() && !rings->get_array().empty()
-			   ? parse_esri_rings_with_budget(geometry, reference_, budget_->remaining_added_points)
-			   : parse_rings(geometry);
+	if (rings != nullptr && rings->is_array() && !rings->get_array().empty()) {
+		std::vector<Polygon> esri =
+			parse_esri_rings_with_budget(geometry, reference_, budget_->remaining_added_points);
+		if (!esri.empty()) {
+			return esri;
+		}
+	}
+	return parse_rings(geometry);
 }
 
 std::string first_string(const Json& obj, std::initializer_list<const char*> keys) {

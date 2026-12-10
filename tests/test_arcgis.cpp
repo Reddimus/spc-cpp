@@ -387,6 +387,15 @@ TEST(Models, FireWeatherOmitsNoRiskSentinelPolygons) {
 	EXPECT_TRUE(payload.features[0].label.empty());
 	EXPECT_DOUBLE_EQ(payload.features[0].probability, 0.05);
 	EXPECT_EQ(payload.features[0].severity, 0);
+
+	// SPC's static files spell it DN, as in their {"DN":0,"LABEL":"No Areas"}.
+	for (const char* fields : {R"({"DN":0,"LABEL":"No Areas"})", R"({"DN":"0","LABEL":"ELEV"})"}) {
+		const std::string geojson = std::format(
+			R"({{"features":[{{"properties":{},"geometry":{{"type":"Polygon","coordinates":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}}}]}})",
+			fields);
+		EXPECT_TRUE(parse_fire_weather(geojson, 1, FireWeatherLayer::Outlook).features.empty())
+			<< fields;
+	}
 }
 
 TEST(Models, ExtendedFireWeatherNormalizesPublishedProbabilities) {
@@ -495,10 +504,13 @@ TEST(Models, ArcGisParsersReadEitherFeatureShape) {
 }
 
 TEST(Models, GeometryUsesCoordinatesWhenRingsHoldsNone) {
-	// A producer may emit both keys and null the unused one (#77).
+	// A producer may emit both keys and null the unused one (#77), or leave it
+	// holding no polygon: no ring, an unreadable one, a hole, or no area (#82).
 	const std::string coordinates =
 		R"("type":"Polygon","coordinates":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]])";
-	for (const char* rings : {"null", "[]", R"("x")", "{}"}) {
+	for (const char* rings :
+		 {"null", "[]", R"("x")", "{}", "[null]", "[[]]", R"(["x"])", "[[null]]",
+		  "[[[0,0],[1,0],[1,1],[0,0]]]", "[[[0,0],[0,0],[0,0],[0,0]]]"}) {
 		const std::string geometry =
 			R"("geometry":{"rings":)" + std::string{rings} + "," + coordinates + "}";
 		const auto body = [&](std::string_view fields) {
@@ -648,6 +660,10 @@ TEST(Models, UpperCaseDnNamesABandThatHasNoLabel) {
 	const CategoricalOutlookPayload cat = parse_categorical(body(R"({"DN":4})"), 1);
 	ASSERT_EQ(cat.features.size(), 1u);
 	EXPECT_EQ(cat.features[0].label, "SLGT");
+	// A band named as a string, as with lower-case dn (#87).
+	const CategoricalOutlookPayload named = parse_categorical(body(R"({"DN":"MDT"})"), 1);
+	ASSERT_EQ(named.features.size(), 1u);
+	EXPECT_EQ(named.features[0].label, "MDT");
 
 	const FireWeatherPayload fire =
 		parse_fire_weather(body(R"({"DN":8})"), 1, FireWeatherLayer::Outlook);
@@ -774,6 +790,28 @@ TEST(EsriRings, SpatialReferencesPreserveDegreesAndNormalizeMercatorAliases) {
 	}
 }
 
+TEST(EsriRings, SpatialReferenceIdsMayBeNumericStrings) {
+	// Like every other numeric field SPC and NOAA publish (#83).
+	const Json geometry = *detail::parse_root(R"({"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})");
+	for (const char* degrees : {R"({"wkid":"4326"})", R"({"latestWkid":"4269","wkid":3857})"}) {
+		const Json reference = *detail::parse_root(degrees);
+		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
+		ASSERT_EQ(rings.size(), 1u) << degrees;
+		EXPECT_EQ(rings[0][2].lon, 1.0) << degrees;
+	}
+	for (const char* mercator : {R"({"wkid":"3857"})", R"({"latestWkid":"102100","wkid":4326})"}) {
+		const Json reference = *detail::parse_root(mercator);
+		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
+		ASSERT_EQ(rings.size(), 1u) << mercator;
+		EXPECT_NEAR(rings[0][2].lon, 0.000008983152841195214, 1e-12) << mercator;
+	}
+	for (const char* unsupported : {R"({"wkid":"9999"})", R"({"wkid":"4326x"})"}) {
+		const Json reference = *detail::parse_root(unsupported);
+		EXPECT_THROW((void)detail::parse_esri_rings(geometry, &reference), std::runtime_error)
+			<< unsupported;
+	}
+}
+
 TEST(EsriRings, GeometryReferenceOverridesCollectionAndLatestWkidOverridesLegacy) {
 	const Json geometry = *detail::parse_root(
 		R"({"spatialReference":{"wkid":32612,"latestWkid":4326},"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})");
@@ -807,21 +845,49 @@ TEST(Models, InvalidProjectedHolesFailBeforeBeingDiscarded) {
 		std::runtime_error);
 }
 
-TEST(EsriRings, MalformedPointsFailBeforeTheWindingFilterForEverySupportedReference) {
+TEST(EsriRings, AMalformedPointDropsItsRingForEverySupportedReference) {
+	// Skipping the point would describe a different polygon, so the ring goes,
+	// as it does in GeoJSON (#86). The geometry's other rings are kept.
 	for (const int wkid : {3857, 102100, 102113, 4326, 4269}) {
-		for (const bool hole : {false, true}) {
-			for (const char* point :
-				 {"null", "0", "[1]", "[\"bad\",1]", "[0,\"bad\"]", "[true,0]"}) {
-				const Json geometry = *detail::parse_root(std::format(
-					R"({{"spatialReference":{{"wkid":{}}},"rings":[[[0,0],{},[1,1],{},[0,0]]]}})",
-					wkid, point, hole ? "[0,1]" : "[1,0]"));
-				EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error)
-					<< "wkid=" << wkid << " hole=" << hole << " point=" << point;
-			}
+		for (const char* point :
+			 {"[2,1]", "null", "0", "[2]", "[\"bad\",1]", "[2,\"bad\"]", "[true,1]"}) {
+			const Json geometry = *detail::parse_root(std::format(
+				R"({{"spatialReference":{{"wkid":{}}},"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]],[[2,0],{},[3,1],[3,0],[2,0]]]}})",
+				wkid, point));
+			const std::size_t expected = std::string_view{point} == "[2,1]" ? 2 : 1;
+			EXPECT_EQ(detail::parse_esri_rings(geometry).size(), expected)
+				<< "wkid=" << wkid << " point=" << point;
 		}
 	}
 	const Json no_reference = *detail::parse_root(R"({"rings":[[[0,0],null,[1,1],[1,0],[0,0]]]})");
-	EXPECT_THROW((void)detail::parse_esri_rings(no_reference), std::runtime_error);
+	EXPECT_TRUE(detail::parse_esri_rings(no_reference).empty());
+}
+
+TEST(Models, AMalformedEsriPointCostsOnlyItsOwnArea) {
+	// One bad point used to fail the whole payload, while the same features as
+	// GeoJSON kept every good area (#86). 1e999 reads as null (#74).
+	const std::string fields = R"({"dn":15,"LABEL":"15","number":1,"name":"MD 1"})";
+	const std::string good = "[[0,1],[1,1],[1,0],[0,0],[0,1]]";
+	for (const char* bad :
+		 {R"([["x",1],[1,1],[1,0],[0,0],["x",1]])", "[[1e999,1],[1,1],[1,0],[0,0],[0,1]]"}) {
+		const std::string esri = std::format(
+			R"({{"features":[{{"attributes":{0},"geometry":{{"rings":[{1}]}}}},{{"attributes":{0},"geometry":{{"rings":[{2}]}}}}]}})",
+			fields, bad, good);
+		const std::string geojson = std::format(
+			R"({{"features":[{{"properties":{0},"geometry":{{"type":"Polygon","coordinates":[{1}]}}}},{{"properties":{0},"geometry":{{"type":"Polygon","coordinates":[{2}]}}}}]}})",
+			fields, bad, good);
+		for (const std::string& body : {esri, geojson}) {
+			EXPECT_EQ(parse_probabilistic(body, 1, "tornado").features.size(), 1u) << body;
+			EXPECT_EQ(parse_day4_8(body, 4).features.size(), 1u) << body;
+			EXPECT_EQ(parse_fire_weather(body, 3, FireWeatherLayer::Outlook).features.size(), 1u)
+				<< body;
+			EXPECT_EQ(parse_conditional_intensity(body, 1, "tornado").features.size(), 1u) << body;
+			const WatchPayload watches = parse_watches(body);
+			ASSERT_EQ(watches.watches.size(), 2u) << body;
+			EXPECT_TRUE(watches.watches[0].rings.empty()) << body;
+			EXPECT_EQ(watches.watches[1].rings.size(), 1u) << body;
+		}
+	}
 }
 
 TEST(EsriRings, ExtraCoordinateDimensionsRemainSupported) {
