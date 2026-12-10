@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <curl/curl.h>
+#include <future>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -243,32 +244,32 @@ TEST(HttpClient, KeepsOnlyTheFinalResponseHeadersAfterARedirect) {
 	EXPECT_TRUE(saw_final);
 }
 
-TEST(HttpClient, RejectsABodyOverTheLimitWhenContentLengthIsKnown) {
-	LoopbackServer server{[](const LoopbackRequest&) {
-		return http_response("200 OK", std::string(64 * 1024, 'x'));
-	}};
-	ClientConfig config;
-	config.max_response_bytes = 1024;
-	const HttpClient client{config};
+TEST(HttpClient, RejectsABodyOverTheLimit) {
+	// Not NetworkError, which with_retry would retry. The advertised body stops
+	// after 10 bytes, so reading on before refusing it would end in one.
+	struct Case {
+		const char* target;
+		std::string response;
+		std::size_t limit;
+	};
+	const std::vector<Case> cases = {
+		{"/sized", http_response("200 OK", std::string(64 * 1024, 'x')), 1024},
+		{"/chunked", chunked_response(64, 1024), 4096},
+		{"/advertised",
+		 "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n0123456789", 1024},
+	};
+	for (const Case& c : cases) {
+		LoopbackServer server{[&c](const LoopbackRequest&) { return c.response; }};
+		ClientConfig config;
+		config.max_response_bytes = c.limit;
 
-	const Result<HttpResponse> response = client.get(server.url("/big"));
+		const Result<HttpResponse> response = HttpClient{config}.get(server.url(c.target));
 
-	ASSERT_FALSE(response);
-	// Not NetworkError, which with_retry would retry.
-	EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest);
-	EXPECT_NE(response.error().message.find("max_response_bytes"), std::string::npos);
-}
-
-TEST(HttpClient, RejectsAChunkedBodyThatGrowsPastTheLimit) {
-	LoopbackServer server{[](const LoopbackRequest&) { return chunked_response(64, 1024); }};
-	ClientConfig config;
-	config.max_response_bytes = 4096;
-	const HttpClient client{config};
-
-	const Result<HttpResponse> response = client.get(server.url("/stream"));
-
-	ASSERT_FALSE(response);
-	EXPECT_NE(response.error().message.find("max_response_bytes"), std::string::npos);
+		ASSERT_FALSE(response) << c.target;
+		EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest) << c.target;
+		EXPECT_NE(response.error().message.find("max_response_bytes"), std::string::npos)
+			<< c.target << ": " << response.error().message;
+	}
 }
 
 TEST(HttpClient, IgnoresTheSizeOfARedirectBodyItDiscards) {
@@ -300,24 +301,6 @@ TEST(HttpClient, IgnoresTheSizeOfARedirectBodyItDiscards) {
 	EXPECT_EQ(chunked->body, "xx");
 }
 
-TEST(HttpClient, RefusesAnAdvertisedOversizeBodyBeforeReadingIt) {
-	// The server stops after 10 bytes. Reading on would end in a partial-body
-	// NetworkError, which with_retry would retry.
-	LoopbackServer server{[](const LoopbackRequest&) {
-		return std::string{"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n"
-						   "Connection: close\r\n\r\n0123456789"};
-	}};
-	ClientConfig config;
-	config.max_response_bytes = 1024;
-	const HttpClient client{config};
-
-	const Result<HttpResponse> response = client.get(server.url("/big"));
-
-	ASSERT_FALSE(response);
-	EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest);
-	EXPECT_NE(response.error().message.find("max_response_bytes"), std::string::npos);
-}
-
 TEST(HttpClient, LimitsTheDecodedBodyNotTheEncodedOne) {
 	if ((curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_LIBZ) == 0) {
 		GTEST_SKIP() << "libcurl was built without gzip support";
@@ -337,78 +320,44 @@ TEST(HttpClient, LimitsTheDecodedBodyNotTheEncodedOne) {
 	EXPECT_EQ(response->body, body);
 }
 
-TEST(HttpClient, RefusesEverySchemeOtherThanHttpAndHttps) {
-	// file:// would otherwise read the local file and return it as the body.
-	const HttpClient client;
-
-	const Result<HttpResponse> result = client.get("file:///etc/hosts");
-
-	ASSERT_FALSE(result) << "file:// must not be fetched";
-	// Not NetworkError, which with_retry would retry.
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest);
-}
-
-TEST(HttpClient, RejectsSchemelessPathsWithoutAnHttpBaseUrl) {
-	const HttpClient client;
-	for (const std::string_view path : {"", "./ok", "../ok", "ok", "ok/path", "/ok"}) {
-		const Result<HttpResponse> result = client.get(path);
-		ASSERT_FALSE(result) << path;
-		EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest) << path;
-		EXPECT_FALSE(should_retry(result.error(), RetryPolicy{})) << path;
-	}
-
-	ClientConfig schemeless_base;
-	schemeless_base.base_url = "example.com";
-	const HttpClient bad_base_client{schemeless_base};
-	const Result<HttpResponse> result = bad_base_client.get("/ok");
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest);
-	EXPECT_FALSE(should_retry(result.error(), RetryPolicy{}));
-}
-
-TEST(HttpClient, RejectsUrlsContainingEmbeddedNulBytes) {
+TEST(HttpClient, RequestsItCannotSendAreInvalidAndNotRetried) {
+	// A NetworkError would be retried, but none of these can succeed later.
 	LoopbackServer server{[](const LoopbackRequest&) { return http_response("200 OK", "ok"); }};
-	const HttpClient direct;
-	std::string absolute_with_nul = server.url("/ok");
-	absolute_with_nul.push_back('\0');
-	absolute_with_nul += "/secret";
+	const std::string nul{'\0'};
+	struct Case {
+		std::string base_url;
+		std::string url;
+	};
+	const std::vector<Case> cases = {
+		// file:// would otherwise read the local file and return it as the body.
+		{"", "file:///etc/hosts"},
+		{"", ""},
+		{"", "./ok"},
+		{"", "../ok"},
+		{"", "ok"},
+		{"", "ok/path"},
+		{"", "/ok"},
+		{"example.com", "/ok"},
+		{"", "http://bad host/"},
+		// libcurl refuses option strings over 8,000,000 bytes.
+		{"", "http://127.0.0.1/?q=" + std::string(8'000'000, 'a')},
+		{"", server.url("/ok") + nul + "/secret"},
+		{server.url("/api") + nul + "/ignored", "/items"},
+		{server.url("/api"), "/items" + nul + "/secret"},
+	};
+	for (const Case& c : cases) {
+		ClientConfig config;
+		config.base_url = c.base_url;
+		const std::string name = std::string{c.base_url + " " + c.url}.substr(0, 80);
 
-	const Result<HttpResponse> direct_res = direct.get(absolute_with_nul);
-	ASSERT_FALSE(direct_res);
-	EXPECT_EQ(direct_res.error().code, ErrorCode::InvalidRequest);
-	EXPECT_FALSE(should_retry(direct_res.error(), RetryPolicy{}));
+		const Result<HttpResponse> response = HttpClient{config}.get(c.url);
 
-	ClientConfig base_with_nul_cfg;
-	base_with_nul_cfg.base_url = server.url("/api");
-	base_with_nul_cfg.base_url.push_back('\0');
-	base_with_nul_cfg.base_url += "/ignored";
-	const HttpClient base_with_nul{base_with_nul_cfg};
-	const Result<HttpResponse> base_res = base_with_nul.get("/items");
-	ASSERT_FALSE(base_res);
-	EXPECT_EQ(base_res.error().code, ErrorCode::InvalidRequest);
-	EXPECT_FALSE(should_retry(base_res.error(), RetryPolicy{}));
-
-	ClientConfig valid_base_cfg;
-	valid_base_cfg.base_url = server.url("/api");
-	const HttpClient valid_base{valid_base_cfg};
-	std::string rel_with_nul = "/items";
-	rel_with_nul.push_back('\0');
-	rel_with_nul += "/secret";
-	const Result<HttpResponse> rel_res = valid_base.get(rel_with_nul);
-	ASSERT_FALSE(rel_res);
-	EXPECT_EQ(rel_res.error().code, ErrorCode::InvalidRequest);
-	EXPECT_FALSE(should_retry(rel_res.error(), RetryPolicy{}));
-
+		ASSERT_FALSE(response) << name;
+		EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest)
+			<< name << ": " << response.error().message;
+		EXPECT_FALSE(should_retry(response.error(), RetryPolicy{})) << name;
+	}
 	EXPECT_TRUE(server.requests().empty());
-}
-
-TEST(HttpClient, AMalformedUrlIsAnInvalidRequest) {
-	const HttpClient client;
-
-	const Result<HttpResponse> result = client.get("http://bad host/");
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest);
 }
 
 TEST(HttpClient, RefusesARedirectToAnotherScheme) {
@@ -622,22 +571,13 @@ TEST(HttpClient, AReplyThatIsNotHttpIsARetryableNetworkError) {
 	}
 }
 
-TEST(HttpClient, AUrlLibcurlRejectsIsAnInvalidRequestThatIsNotRetried) {
-	// libcurl refuses option strings over 8,000,000 bytes, and it would refuse
-	// this URL the same way on every attempt.
-	const HttpClient client;
-
-	const Result<HttpResponse> response =
-		client.get("http://127.0.0.1/?q=" + std::string(8'000'000, 'a'));
-
-	ASSERT_FALSE(response);
-	EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest) << response.error().message;
-	EXPECT_FALSE(should_retry(response.error(), RetryPolicy{}));
-}
-
 TEST(HttpClient, ATimedOutRequestIsARetryableNetworkError) {
-	LoopbackServer server{[](const LoopbackRequest&) {
-		std::this_thread::sleep_for(std::chrono::milliseconds{1500});
+	// The reply waits until the client has given up, however late its timer
+	// fires. One second is the shortest timeout ClientConfig can hold.
+	std::promise<void> gave_up;
+	const std::shared_future<void> released = gave_up.get_future().share();
+	LoopbackServer server{[released](const LoopbackRequest&) {
+		(void)released.wait_for(std::chrono::seconds{10});
 		return http_response("200 OK", "too late");
 	}};
 	ClientConfig config;
@@ -645,6 +585,7 @@ TEST(HttpClient, ATimedOutRequestIsARetryableNetworkError) {
 	const HttpClient client{config};
 
 	const Result<HttpResponse> response = client.get(server.url("/slow"));
+	gave_up.set_value();
 
 	ASSERT_FALSE(response);
 	EXPECT_EQ(response.error().code, ErrorCode::NetworkError) << response.error().message;
