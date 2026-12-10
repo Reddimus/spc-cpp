@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.19] - 2026-12-09
+
 ### Fixed
 
 - A geometry whose Esri `rings` hold no polygon, such as `[null]`, `[[]]`, or
