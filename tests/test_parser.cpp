@@ -1,15 +1,19 @@
 /// @file test_parser.cpp
-/// @brief Unit tests for outlook, probability, timestamp, ring, watch, and
-/// storm-report parsers.
+/// @brief Parser unit tests on small inline bodies: labels, numbers,
+/// timestamps, rings, and field fallbacks. The captured fixtures are checked
+/// whole by test_golden.cpp.
 
 #include "spc/models/convective.hpp"
 #include "spc/models/fire_weather.hpp"
+#include "spc/models/mesoscale.hpp"
 #include "spc/models/outlook.hpp"
 #include "spc/models/storm_report.hpp"
 #include "spc/models/watch.hpp"
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <format>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
@@ -20,93 +24,59 @@ namespace {
 
 using namespace spc;
 
-TEST(SeverityLabel, KnownValues) {
+TEST(LabelMappers, EachProductHasItsOwnScale) {
+	EXPECT_EQ(severity_from_label("TSTM"), 1);
 	EXPECT_EQ(severity_from_label("MRGL"), 1);
 	EXPECT_EQ(severity_from_label("SLGT"), 2);
 	EXPECT_EQ(severity_from_label("ENH"), 3);
 	EXPECT_EQ(severity_from_label("MDT"), 4);
 	EXPECT_EQ(severity_from_label("HIGH"), 5);
-	EXPECT_EQ(severity_from_label("TSTM"), 1);
 	EXPECT_EQ(severity_from_label("UNKNOWN"), 0);
 	EXPECT_EQ(severity_from_label(""), 0);
+	// SLGT is a categorical band only.
+	EXPECT_EQ(cig_severity_from_label("CIG1"), 1);
+	EXPECT_EQ(cig_severity_from_label("CIG2"), 2);
+	EXPECT_EQ(cig_severity_from_label("CIG3"), 3);
+	EXPECT_EQ(cig_severity_from_label("SLGT"), 0);
+	EXPECT_EQ(fire_severity_from_label("ELEV"), 1);
+	EXPECT_EQ(fire_severity_from_label("CRIT"), 2);
+	EXPECT_EQ(fire_severity_from_label("EXTM"), 3);
+	EXPECT_EQ(fire_severity_from_label("SLGT"), 0);
 }
 
-TEST(Parser, EmptyFeatures) {
+TEST(Parser, AnEmptyFeatureCollectionIsEmptyNotAnError) {
 	const CategoricalOutlookPayload p =
-		parse_categorical(R"({"type":"FeatureCollection","features":[]})", 1);
+		parse_categorical(R"({"type":"FeatureCollection","features":[]})", 7);
+	EXPECT_EQ(p.day_offset, 7);
 	EXPECT_TRUE(p.features.empty());
-	EXPECT_EQ(p.day_offset, 1);
 }
 
-TEST(Parser, CategoricalPolygon) {
-	const CategoricalOutlookPayload p = parse_categorical(R"({
-		"type": "FeatureCollection",
-		"features": [{
-			"type": "Feature",
-			"properties": {
-				"LABEL": "SLGT",
-				"ISSUE": "202604170100",
-				"VALID": "202604171200",
-				"EXPIRE": "202604181200"
-			},
-			"geometry": {
-				"type": "Polygon",
-				"coordinates": [[[-98, 34], [-94, 34], [-94, 38], [-98, 38], [-98, 34]]]
-			}
-		}]
-	})",
-														  1);
-	ASSERT_EQ(p.features.size(), 1u);
-	EXPECT_EQ(p.features[0].label, "SLGT");
-	EXPECT_EQ(p.features[0].severity, 2);
-	ASSERT_EQ(p.features[0].rings.size(), 1u);
-	EXPECT_EQ(p.features[0].rings[0].size(), 5u);
+TEST(Parser, ParsesOnlyTheViewItIsGiven) {
+	// The closing brace sits just past the view, so reading past the view's end
+	// would accept a truncated body.
+	const std::string body = R"({"type":"FeatureCollection","features":[]})";
+	const std::string_view truncated{body.data(), body.size() - 1};
+	EXPECT_THROW((void)parse_categorical(truncated, 1), std::runtime_error);
 }
 
-TEST(Parser, MultiPolygon) {
-	const CategoricalOutlookPayload p = parse_categorical(R"({
-		"type": "FeatureCollection",
-		"features": [{
-			"type": "Feature",
-			"properties": {"LABEL": "ENH"},
-			"geometry": {
-				"type": "MultiPolygon",
-				"coordinates": [
-					[[[-100, 35], [-98, 35], [-98, 37], [-100, 37], [-100, 35]]],
-					[[[-85, 30], [-83, 30], [-83, 32], [-85, 32], [-85, 30]]]
-				]
-			}
-		}]
-	})",
-														  1);
-	ASSERT_EQ(p.features.size(), 1u);
-	EXPECT_EQ(p.features[0].severity, 3);
-	ASSERT_EQ(p.features[0].rings.size(), 2u);
+TEST(Parser, NonObjectPropertiesDoNotCreateRecords) {
+	for (const std::string_view properties : {"null", "42", "[]", "\"bad\""}) {
+		const std::string body = std::format(R"({{"features":[{{"properties":{}}}]}})", properties);
+		EXPECT_TRUE(parse_watches(body).watches.empty()) << properties;
+		EXPECT_TRUE(parse_storm_reports(body).reports.empty()) << properties;
+		EXPECT_TRUE(parse_mesoscale_discussions(body).discussions.empty()) << properties;
+	}
 }
 
-TEST(Parser, ProbabilisticTornado) {
+TEST(Parser, ProbabilityLabelsMayBePercentagesOrFractions) {
+	// Live feeds send fractions ("0.02"); older ones sent percentages ("2").
 	const ProbOutlookPayload p = parse_probabilistic(R"({
 		"type": "FeatureCollection",
 		"features": [
 			{"properties": {"LABEL": "2"},
 			 "geometry": {"type":"Polygon","coordinates":[[[-100,34],[-95,34],[-95,38],[-100,38],[-100,34]]]}},
 			{"properties": {"LABEL": "5"},
-			 "geometry": {"type":"Polygon","coordinates":[[[-99,35],[-96,35],[-96,37],[-99,37],[-99,35]]]}}
-		]
-	})",
-													 1, "tornado");
-	ASSERT_EQ(p.features.size(), 2u);
-	EXPECT_EQ(p.features[0].hazard, "tornado");
-	EXPECT_DOUBLE_EQ(p.features[0].probability, 0.02);
-	EXPECT_DOUBLE_EQ(p.features[1].probability, 0.05);
-}
-
-// Live feeds send fractions ("0.02"); older ones sent percentages ("2").
-// Both must give the same probability.
-TEST(Parser, ProbabilisticFractionalLabel) {
-	const ProbOutlookPayload p = parse_probabilistic(R"({
-		"type": "FeatureCollection",
-		"features": [
+			 "geometry": {"type":"Polygon","coordinates":[[[-99,35],[-96,35],[-96,37],[-99,37],[-99,35]]]}},
 			{"properties": {"LABEL": "0.02", "LABEL2": "2% Tornado Risk"},
 			 "geometry": {"type":"Polygon","coordinates":[[[-100,34],[-95,34],[-95,38],[-100,38],[-100,34]]]}},
 			{"properties": {"LABEL": "0.30", "LABEL2": "30% Tornado Risk"},
@@ -114,18 +84,12 @@ TEST(Parser, ProbabilisticFractionalLabel) {
 		]
 	})",
 													 1, "tornado");
-	ASSERT_EQ(p.features.size(), 2u);
+	ASSERT_EQ(p.features.size(), 4u);
+	EXPECT_EQ(p.features[0].hazard, "tornado");
 	EXPECT_DOUBLE_EQ(p.features[0].probability, 0.02);
-	EXPECT_DOUBLE_EQ(p.features[1].probability, 0.30);
-}
-
-TEST(Parser, UnknownLabelSkipped) {
-	const CategoricalOutlookPayload p = parse_categorical(R"({
-		"type": "FeatureCollection",
-		"features": [{"properties":{"LABEL":"XYZ"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]
-	})",
-														  1);
-	EXPECT_TRUE(p.features.empty());
+	EXPECT_DOUBLE_EQ(p.features[1].probability, 0.05);
+	EXPECT_DOUBLE_EQ(p.features[2].probability, 0.02);
+	EXPECT_DOUBLE_EQ(p.features[3].probability, 0.30);
 }
 
 // A ring inside a feature whose fields are replaced per case.
@@ -247,20 +211,6 @@ TEST(Parser, ImpossibleSpcTimestampsStayAsSent) {
 	EXPECT_EQ(late.features[0].valid_until, "2026-12-31T23:59:00Z");
 }
 
-TEST(Parser, ANullOrNonNumericLatestWkidFallsBackToWkid) {
-	const std::string ring = R"("geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]})";
-	for (const char* reference :
-		 {R"({"wkid":4326,"latestWkid":null})", R"({"wkid":4326,"latestWkid":"4326"})"}) {
-		const std::string body = std::string{R"({"spatialReference":)"} + reference +
-								 R"(,"features":[{"attributes":{"label":"CIG1"},)" + ring + "}]}";
-		EXPECT_EQ(parse_conditional_intensity(body, 1, "tornado").features.size(), 1u) << reference;
-	}
-	// A geometry's null reference leaves the payload's in force.
-	const std::string body =
-		R"({"spatialReference":{"wkid":4326},"features":[{"attributes":{"label":"CIG1"},"geometry":{"spatialReference":null,"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}]})";
-	EXPECT_EQ(parse_conditional_intensity(body, 1, "tornado").features.size(), 1u);
-}
-
 std::string geojson_feature(std::string_view props, std::string_view geometry) {
 	return R"({"type":"FeatureCollection","features":[{"type":"Feature","properties":)" +
 		   std::string{props} + R"(,"geometry":)" + std::string{geometry} + "}]}";
@@ -313,6 +263,8 @@ TEST(Parser, DegenerateGeoJsonRingsAreDropped) {
 			R"({"type":"Polygon","coordinates":[[[-100,40],[-98,40],["-98","38"],[-100,38],[-100,40]]]})",
 			R"({"type":"Polygon","coordinates":[[[-100,40],[-98,40],null,[-100,38],[-100,40]]]})",
 			R"({"type":"Polygon","coordinates":[[[-100,40],[-98,40],[-98],[-100,38],[-100,40]]]})",
+			// Collinear vertices near 1e200: ring_signed_area() computes inf - inf.
+			R"({"type":"Polygon","coordinates":[[[1e200,1e200],[2e200,2e200],[3e200,3e200],[1e200,1e200]]]})",
 		}) {
 		EXPECT_TRUE(
 			parse_categorical(geojson_feature(R"({"LABEL":"MRGL"})", geometry), 1).features.empty())
@@ -343,6 +295,8 @@ TEST(Parser, DegenerateEsriRingsAreDropped) {
 			 R"([[[-98,34],[-94,34]]])",
 			 R"([[[-98,34],[-98,34],[-98,34],[-98,34],[-98,34]]])",
 			 R"([[[-98,34],[-96,34],[-94,34],[-98,34]]])",
+			 // A clockwise box whose area overflows to -inf.
+			 R"([[[0,0],[0,1e200],[1e200,1e200],[1e200,0],[0,0]]])",
 		 }) {
 		const std::string body =
 			R"({"spatialReference":{"wkid":4326},"features":[{"attributes":{"label":"CIG1","dn":15},"geometry":{"rings":)" +
@@ -363,27 +317,6 @@ TEST(Parser, DegenerateEsriRingsAreDropped) {
 		parse_conditional_intensity(valid_and_hole, 1, "tornado");
 	ASSERT_EQ(parsed.features.size(), 1u);
 	EXPECT_EQ(parsed.features[0].rings.size(), 1u);
-}
-
-TEST(Parser, NonFiniteRingAreaIsDropped) {
-	// Collinear vertices near 1e200 make ring_signed_area() compute inf - inf (NaN).
-	const std::string geojson = geojson_feature(
-		R"({"LABEL":"SLGT"})",
-		R"({"type":"Polygon","coordinates":[[[1e200,1e200],[2e200,2e200],[3e200,3e200],[1e200,1e200]]]})");
-	EXPECT_TRUE(parse_categorical(geojson, 1).features.empty());
-	EXPECT_TRUE(
-		parse_probabilistic(
-			geojson_feature(
-				R"({"LABEL":15})",
-				R"({"type":"Polygon","coordinates":[[[1e200,1e200],[2e200,2e200],[3e200,3e200],[1e200,1e200]]]})"),
-			1, "tornado")
-			.features.empty());
-
-	// Clockwise box with overflowed area (-inf) under degree reference.
-	const std::string esri =
-		R"({"spatialReference":{"wkid":4326},"features":[{"attributes":{"label":"CIG1","dn":15},"geometry":{"rings":[[[0,0],[0,1e200],[1e200,1e200],[1e200,0],[0,0]]]}}]})";
-	EXPECT_TRUE(parse_conditional_intensity(esri, 1, "tornado").features.empty());
-	EXPECT_TRUE(parse_day4_8(esri, 4).features.empty());
 }
 
 TEST(Parser, CategoricalDnFallbackMapsSpcCodes) {
@@ -407,8 +340,10 @@ TEST(Parser, CategoricalDnFallbackMapsSpcCodes) {
 		EXPECT_EQ(p.features[0].severity, c.severity) << c.props;
 	}
 
-	// Unused dn codes (including 7) and malformed strings are dropped.
-	for (const char* props : {R"({"dn":0})", R"({"dn":7})", R"({"dn":"7"})", R"({"dn":"5xyz"})"}) {
+	// Unknown labels, unused dn codes (including 7), and malformed strings are
+	// dropped.
+	for (const char* props : {R"({"LABEL":"XYZ"})", R"({"dn":0})", R"({"dn":7})", R"({"dn":"7"})",
+							  R"({"dn":"5xyz"})"}) {
 		EXPECT_TRUE(
 			parse_categorical(geojson_feature(props, kValidGeoJsonPolygon), 1).features.empty())
 			<< props;
@@ -437,8 +372,9 @@ TEST(Parser, StormReportPresentZeroMagfDoesNotFallThrough) {
 	EXPECT_DOUBLE_EQ(reports.reports[7].magnitude, 0.0);
 }
 
-TEST(Parser, StormReportPointAtOriginIsKept) {
-	// The property lon/lat stand in only for a missing Point, not for one at (0, 0).
+TEST(Parser, StormReportLocationsComeFromThePointOrBothPropertyCoordinates) {
+	// The property lon/lat stand in only for a missing Point, not for one at
+	// (0, 0), and only as a pair: (lon, 0) would be a made-up point.
 	const StormReportPayload reports = parse_storm_reports(R"({"features":[
 		{"properties":{"lon":-97.5,"lat":37.7},"geometry":{"type":"Point","coordinates":[0,0]}},
 		{"properties":{"lon":-97.5,"lat":37.7},"geometry":{"type":"Point","coordinates":[0,37.6]}},
@@ -446,11 +382,14 @@ TEST(Parser, StormReportPointAtOriginIsKept) {
 		{"properties":{"lon":-97.5,"lat":37.7},"geometry":null},
 		{"properties":{"lon":-97.5,"lat":37.7},"geometry":{"type":"Point"}},
 		{"properties":{"lon":-97.5,"lat":37.7},"geometry":{"type":"Point","coordinates":["0","0"]}},
-		{"properties":{},"geometry":{"type":"Point","coordinates":[0,0]}}
+		{"properties":{},"geometry":{"type":"Point","coordinates":[0,0]}},
+		{"properties":{"lon":-97.5},"geometry":null},
+		{"properties":{"lon":-97.5,"lat":"35.25"},"geometry":null}
 	]})");
-	ASSERT_EQ(reports.reports.size(), 7u);
-	const std::vector<LonLat> expected = {{0.0, 0.0},	 {0.0, 37.6},	{-97.4, 0.0}, {-97.5, 37.7},
-										  {-97.5, 37.7}, {-97.5, 37.7}, {0.0, 0.0}};
+	ASSERT_EQ(reports.reports.size(), 9u);
+	const std::vector<LonLat> expected = {{0.0, 0.0},	 {0.0, 37.6},	{-97.4, 0.0},
+										  {-97.5, 37.7}, {-97.5, 37.7}, {-97.5, 37.7},
+										  {0.0, 0.0},	 {0.0, 0.0},	{-97.5, 35.25}};
 	for (std::size_t i = 0; i < expected.size(); ++i) {
 		EXPECT_DOUBLE_EQ(reports.reports[i].location.lon, expected[i].lon) << "feature " << i;
 		EXPECT_DOUBLE_EQ(reports.reports[i].location.lat, expected[i].lat) << "feature " << i;

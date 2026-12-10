@@ -1,6 +1,6 @@
 /// @file test_client.cpp
-/// @brief Client routing, paging, and error mapping, through a recording
-/// transport. No network access.
+/// @brief Client routing, paging, limits, and error mapping, through in-memory
+/// transports. No network access.
 
 #include "api/call_budget.hpp"
 #include "models/json.hpp"
@@ -9,6 +9,8 @@
 #include "spc/retry.hpp"
 #include "spc/version.hpp"
 #include "support/fixtures.hpp"
+#include "support/payload_text.hpp"
+#include "support/transports.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -16,11 +18,13 @@
 #include <exception>
 #include <format>
 #include <functional>
+#include <future>
 #include <gtest/gtest.h>
 #include <limits>
 #include <map>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -30,20 +34,9 @@
 namespace {
 
 using namespace spc;
-
-class RecordingTransport final : public HttpTransport {
-public:
-	mutable std::vector<std::string> requests;
-	std::vector<HttpResponse> responses;
-
-	[[nodiscard]] Result<HttpResponse> get(std::string_view path) const override {
-		requests.emplace_back(path);
-		if (requests.size() > responses.size()) {
-			return std::unexpected(Error::network("no response queued"));
-		}
-		return responses[requests.size() - 1];
-	}
-};
+using test::FixedTransport;
+using test::read_fixture;
+using test::RecordingTransport;
 
 HttpResponse empty_feature_collection() {
 	return {200, R"({"type":"FeatureCollection","features":[],"exceededTransferLimit":false})", {}};
@@ -62,17 +55,6 @@ std::string truncated_page(std::int32_t count) {
 	body += R"(],"exceededTransferLimit":true})";
 	return body;
 }
-
-/// Answers every request with the same truncated page, forever.
-class AlwaysTruncatingTransport final : public HttpTransport {
-public:
-	mutable std::int32_t calls = 0;
-
-	[[nodiscard]] Result<HttpResponse> get(std::string_view /*path*/) const override {
-		++calls;
-		return HttpResponse{200, truncated_page(1), {}};
-	}
-};
 
 /// Answers every request with a page padded to about `page_bytes`, truncated
 /// or final, and counts what it served. Pages are built on demand so the
@@ -162,38 +144,58 @@ std::string arcgis_error_body(std::int32_t code) {
 	return std::format(R"({{"error":{{"code":{},"message":"Busy","details":[]}}}})", code);
 }
 
-TEST(StaticFeedClientRouting, UsesPublishedProbabilisticFilenames) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(3, empty_feature_collection());
-	const StaticFeedClient client{transport};
+TEST(ClientRouting, StaticFeedAndArchiveRequestThePublishedUrls) {
+	// IEM values are percent-encoded: an ISO offset's '+' would decode as a
+	// space and a raw '&' would inject a parameter. IEM ignores `wfo=` on
+	// lsr.geojson and returns every office; `wfos=` filters.
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	transport->responses.assign(7, empty_feature_collection());
+	const StaticFeedClient feeds{transport};
+	const ArchiveClient archive{transport};
 
-	ASSERT_TRUE(client.day_probabilistic(1, "tornado"));
-	ASSERT_TRUE(client.day_probabilistic(2, "hail"));
-	ASSERT_TRUE(client.day_probabilistic(3, "severe"));
+	ASSERT_TRUE(feeds.day_categorical(2));
+	ASSERT_TRUE(feeds.day_probabilistic(1, "tornado"));
+	ASSERT_TRUE(feeds.day_probabilistic(2, "hail"));
+	ASSERT_TRUE(feeds.day_probabilistic(3, "severe"));
+	ASSERT_TRUE(feeds.day4_8(5));
+	ASSERT_TRUE(archive.watches("202605191200&x=1"));
+	ASSERT_TRUE(archive.storm_reports("2026-05-19T12:00:00+00:00", "2026-05-20T12:00:00+00:00",
+									  "ICT&sts=1900-01-01"));
 
-	ASSERT_EQ(transport->requests.size(), 3u);
-	EXPECT_EQ(transport->requests[0],
-			  "https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson");
-	EXPECT_EQ(transport->requests[1],
-			  "https://www.spc.noaa.gov/products/outlook/day2otlk_hail.nolyr.geojson");
-	EXPECT_EQ(transport->requests[2],
-			  "https://www.spc.noaa.gov/products/outlook/day3otlk_prob.nolyr.geojson");
+	const std::string outlook = "https://www.spc.noaa.gov/products/outlook/";
+	const std::string iem = "https://mesonet.agron.iastate.edu/";
+	EXPECT_EQ(transport->requests,
+			  (std::vector<std::string>{
+				  outlook + "day2otlk_cat.nolyr.geojson",
+				  outlook + "day1otlk_torn.nolyr.geojson",
+				  outlook + "day2otlk_hail.nolyr.geojson",
+				  outlook + "day3otlk_prob.nolyr.geojson",
+				  "https://www.spc.noaa.gov/products/exper/day4-8/day5prob.nolyr.geojson",
+				  iem + "json/spcwatch.py?ts=202605191200%26x%3D1",
+				  iem + "geojson/lsr.geojson?sts=2026-05-19T12%3A00%3A00%2B00%3A00"
+						"&ets=2026-05-20T12%3A00%3A00%2B00%3A00&wfos=ICT%26sts%3D1900-01-01",
+			  }));
 }
 
-TEST(StaticFeedClientRouting, RejectsUnsupportedProductsBeforeNetworkAccess) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	StaticFeedClient client{transport};
+TEST(ClientRouting, UnsupportedRequestsFailBeforeNetworkAccess) {
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	const StaticFeedClient feeds{transport};
+	const ArcGISClient arcgis{transport};
+	QueryParams kmz;
+	kmz.f = "kmz";
 
-	const Result<CategoricalOutlookPayload> categorical = client.day_categorical(4);
-	const Result<ProbOutlookPayload> probabilistic = client.day_probabilistic(2, "any");
-	const Result<Day48OutlookPayload> extended = client.day4_8(3);
-
-	ASSERT_FALSE(categorical);
-	ASSERT_FALSE(probabilistic);
-	ASSERT_FALSE(extended);
-	EXPECT_EQ(categorical.error().code, ErrorCode::InvalidRequest);
-	EXPECT_EQ(probabilistic.error().code, ErrorCode::InvalidRequest);
-	EXPECT_EQ(extended.error().code, ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return feeds.day_categorical(4); }), ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return feeds.day_probabilistic(2, "any"); }),
+			  ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return feeds.day4_8(3); }), ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return arcgis.query_categorical(4); }), ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return arcgis.query_probabilistic(3, "hail"); }),
+			  ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return arcgis.query_conditional_intensity(2, "severe"); }),
+			  ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return arcgis.query_fire_weather(9); }), ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return arcgis.query_layer(ArcGISService::FireWeather, 1, kmz); }),
+			  ErrorCode::InvalidRequest);
 	EXPECT_TRUE(transport->requests.empty());
 }
 
@@ -271,59 +273,31 @@ TEST(ArcGISClientRouting, EveryQueryUsesTheLayerTheContractNames) {
 		ASSERT_NE(layer, layers.end()) << "no layer named " << expected[index];
 		EXPECT_TRUE(transport->requests[index].starts_with(layer->second))
 			<< expected[index] << ": " << transport->requests[index];
+		// Fire weather layers are Web Mercator unless asked for degrees.
+		if (expected[index].starts_with("fire-weather/")) {
+			EXPECT_NE(transport->requests[index].find("&outSR=4326"), std::string::npos)
+				<< transport->requests[index];
+		}
 	}
 }
 
-TEST(ArcGISClientRouting, CombinesBothPublishedFireWeatherLayers) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(2, empty_feature_collection());
-	ArcGISClient client{transport};
+TEST(ArcGISClientRouting, FireWeatherMergesBothLayersOfTheDay) {
+	// Days 1 and 2 publish an outlook and a dry-thunderstorm layer, whose dn
+	// codes name different bands, so each layer keeps its own labels.
+	for (const std::int32_t day : {1, 2}) {
+		const std::string body =
+			read_fixture(std::format("arcgis_day{}_fire_weather.esri.json", day));
+		FireWeatherPayload expected = parse_fire_weather(body, day, FireWeatherLayer::Outlook);
+		const FireWeatherPayload dry =
+			parse_fire_weather(body, day, FireWeatherLayer::DryThunderstorm);
+		expected.features.insert(expected.features.end(), dry.features.begin(), dry.features.end());
 
-	ASSERT_TRUE(client.query_fire_weather(3));
+		const Result<FireWeatherPayload> result =
+			ArcGISClient{std::make_shared<FixedTransport>(body)}.query_fire_weather(day);
 
-	ASSERT_EQ(transport->requests.size(), 2u);
-	EXPECT_NE(transport->requests[0].find("/7/query?"), std::string::npos);
-	EXPECT_NE(transport->requests[1].find("/8/query?"), std::string::npos);
-	EXPECT_NE(transport->requests[0].find("outSR=4326"), std::string::npos);
-	EXPECT_NE(transport->requests[1].find("outSR=4326"), std::string::npos);
-}
-
-TEST(StaticFeedRouting, EachProductUsesItsPublishedFile) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(4, {200, R"({"type":"FeatureCollection","features":[]})", {}});
-	StaticFeedClient client{transport};
-
-	ASSERT_TRUE(client.day_categorical(2));
-	ASSERT_TRUE(client.day_probabilistic(1, "tornado"));
-	ASSERT_TRUE(client.day_probabilistic(3, "severe"));
-	ASSERT_TRUE(client.day4_8(5));
-
-	const std::string outlook = "https://www.spc.noaa.gov/products/outlook/";
-	EXPECT_EQ(transport->requests, (std::vector<std::string>{
-									   outlook + "day2otlk_cat.nolyr.geojson",
-									   outlook + "day1otlk_torn.nolyr.geojson",
-									   outlook + "day3otlk_prob.nolyr.geojson",
-									   "https://www.spc.noaa.gov/products/exper/day4-8/"
-									   "day5prob.nolyr.geojson",
-								   }));
-}
-
-TEST(ArcGISClientRouting, PreservesLabelsFromBothDayOneFireProducts) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	const std::string body = R"({"features":[
-		{"attributes":{"dn":5},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}
-	],"exceededTransferLimit":false})";
-	transport->responses = {{200, body, {}}, {200, body, {}}};
-	ArcGISClient client{transport};
-
-	const Result<FireWeatherPayload> result = client.query_fire_weather(1);
-
-	ASSERT_TRUE(result);
-	ASSERT_EQ(result->features.size(), 2u);
-	EXPECT_EQ(result->features[0].label, "ELEV");
-	EXPECT_EQ(result->features[0].layer, FireWeatherLayer::Outlook);
-	EXPECT_EQ(result->features[1].label, "IDRT");
-	EXPECT_EQ(result->features[1].layer, FireWeatherLayer::DryThunderstorm);
+		ASSERT_TRUE(result) << result.error().message;
+		EXPECT_EQ(test::to_text(*result), test::to_text(expected)) << "day " << day;
+	}
 }
 
 TEST(ArcGISClientRouting, FireWeatherIsAllOrNothingAcrossItsTwoMergedLayers) {
@@ -343,21 +317,18 @@ TEST(ArcGISClientRouting, FireWeatherIsAllOrNothingAcrossItsTwoMergedLayers) {
 	EXPECT_EQ(transport->requests.size(), 2u);
 }
 
-TEST(ArcGISClientRouting, RejectsUnsupportedProductsBeforeNetworkAccess) {
+TEST(ArcGISClientRouting, AsksForAStableOrderWhilePaging) {
 	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	ArcGISClient client{transport};
+	transport->responses = {empty_feature_collection(), empty_feature_collection()};
+	const ArcGISClient client{transport};
 
-	const Result<CategoricalOutlookPayload> categorical = client.query_categorical(4);
-	const Result<ProbOutlookPayload> probabilistic = client.query_probabilistic(3, "hail");
-	const Result<ConditionalIntensityPayload> conditional =
-		client.query_conditional_intensity(2, "severe");
-	const Result<FireWeatherPayload> fire = client.query_fire_weather(9);
+	// Typed queries order by objectid; raw queries only when asked.
+	ASSERT_TRUE(client.query_categorical(1));
+	ASSERT_TRUE(client.query_layer(ArcGISService::Outlooks, 1, {}));
 
-	EXPECT_FALSE(categorical);
-	EXPECT_FALSE(probabilistic);
-	EXPECT_FALSE(conditional);
-	EXPECT_FALSE(fire);
-	EXPECT_TRUE(transport->requests.empty());
+	ASSERT_EQ(transport->requests.size(), 2u);
+	EXPECT_NE(transport->requests[0].find("&orderByFields=objectid"), std::string::npos);
+	EXPECT_EQ(transport->requests[1].find("orderByFields"), std::string::npos);
 }
 
 TEST(ArcGISClientPaging, EncodesParametersAndFetchesEveryPage) {
@@ -430,23 +401,32 @@ TEST(ArcGISClientPaging, TypedQueriesMergeFeaturesFromEveryPage) {
 }
 
 TEST(ArcGISClientPaging, FailsWhenATruncatedPageCarriesNoRecords) {
-	// The offset would never move.
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{200, R"({"features":[],"exceededTransferLimit":true})", {}}};
-	ArcGISClient client{transport};
+	// The offset would never move. f=geojson may carry the flag under
+	// `properties` only.
+	for (
+		const std::string body :
+		{R"({"features":[],"exceededTransferLimit":true})",
+		 R"({"type":"FeatureCollection","features":[],"properties":{"exceededTransferLimit":true}})"}) {
+		const std::shared_ptr<FixedTransport> transport = std::make_shared<FixedTransport>(body);
+		const ArcGISClient client{transport};
 
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::Outlooks, 1, {});
+		const Result<std::vector<std::string>> raw =
+			client.query_layer(ArcGISService::Outlooks, 1, {});
+		const Result<CategoricalOutlookPayload> typed = client.query_categorical(1);
 
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::ServerError);
-	EXPECT_EQ(transport->requests.size(), 1u);
+		ASSERT_FALSE(raw) << body;
+		ASSERT_FALSE(typed) << body;
+		EXPECT_EQ(raw.error().code, ErrorCode::ServerError) << body;
+		EXPECT_EQ(typed.error().code, ErrorCode::ServerError) << body;
+		EXPECT_EQ(typed.error().message, "ArcGIS reported a truncated page containing no records");
+		EXPECT_EQ(transport->calls, 2) << body;
+	}
 }
 
 TEST(ArcGISClientPaging, StopsAndFailsWhenTheServerNeverStopsReportingTruncation) {
-	std::shared_ptr<AlwaysTruncatingTransport> transport =
-		std::make_shared<AlwaysTruncatingTransport>();
-	ArcGISClient client{transport};
+	const std::shared_ptr<FixedTransport> transport =
+		std::make_shared<FixedTransport>(truncated_page(1));
+	const ArcGISClient client{transport};
 
 	const Result<std::vector<std::string>> result =
 		client.query_layer(ArcGISService::Outlooks, 1, {});
@@ -456,78 +436,110 @@ TEST(ArcGISClientPaging, StopsAndFailsWhenTheServerNeverStopsReportingTruncation
 	EXPECT_EQ(transport->calls, ArcGISPager{}.max_pages());
 }
 
-TEST(ArcGISClientPaging, ReturnsLogicalArcGISErrorsReportedWithHttp200) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {
-		{200,
-		 R"({"error":{"code":400,"message":"Invalid or missing input parameters.","details":[]}})",
-		 {}},
+TEST(ArcGISClientPaging, ArcGISErrorsSentWithHttp200AreAskedOnce) {
+	// ArcGIS reports failures with HTTP 200 and an error object. Its code is
+	// the HTTP status only when it is one, and a missing or non-numeric code
+	// is not made into a 400.
+	struct Case {
+		std::string_view error;
+		ErrorCode code;
+		std::int32_t http_status;
+		std::string_view message;
+		std::string_view detail;
 	};
-	ArcGISClient client{transport};
-
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::Outlooks, 0, {});
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest);
-	EXPECT_EQ(result.error().http_status, 400);
-	EXPECT_EQ(result.error().message, "Invalid or missing input parameters.");
-	// Not transient, so it is asked once.
-	EXPECT_EQ(transport->requests.size(), 1u);
-}
-
-TEST(ArcGISClientPaging, KeepsTheArcGISErrorDetails) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {
-		{200,
-		 R"({"error":{"code":400,"message":"Cannot perform query.",)"
-		 R"("details":["'where' parameter is invalid.","Check field names."]}})",
-		 {}},
+	const std::vector<Case> cases = {
+		{R"({"code":400,"message":"Invalid or missing input parameters.","details":[]})",
+		 ErrorCode::InvalidRequest, 400, "Invalid or missing input parameters.", "arcgisCode=400"},
+		{R"({"code":400,"message":"Cannot perform query.",)"
+		 R"("details":["'where' parameter is invalid.","Check field names."]})",
+		 ErrorCode::InvalidRequest, 400, "Cannot perform query.",
+		 "'where' parameter is invalid.; Check field names."},
+		{R"({"code":403,"message":"Busy","details":[]})", ErrorCode::InvalidRequest, 403, "Busy",
+		 "arcgisCode=403"},
+		{R"({"code":498,"message":"Busy","details":[]})", ErrorCode::InvalidRequest, 498, "Busy",
+		 "arcgisCode=498"},
+		// The live body for a retired service. Unlike a static feed's 404, it is
+		// a real fault: ArcGIS reports an empty product as 200 with no features.
+		{R"({"code":404,"message":"Service outlooks/SPC_wx_outlks_RETIRED/MapServer not found ",)"
+		 R"("details":[]})",
+		 ErrorCode::NotFound, 404, "Service outlooks/SPC_wx_outlks_RETIRED/MapServer not found ",
+		 "arcgisCode=404"},
+		{R"({"code":1000,"message":"Unable to complete operation.","details":[]})",
+		 ErrorCode::InvalidRequest, 0, "Unable to complete operation.", "arcgisCode=1000"},
+		{R"({"message":"Query failed."})", ErrorCode::InvalidRequest, 0, "Query failed.",
+		 "arcgisCode=0"},
+		{R"({"code":null,"message":"Query failed."})", ErrorCode::InvalidRequest, 0,
+		 "Query failed.", "arcgisCode=0"},
+		{R"({"code":"abc","message":"Query failed."})", ErrorCode::InvalidRequest, 0,
+		 "Query failed.", "arcgisCode=0"},
 	};
-	const ArcGISClient client{transport};
-
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::Outlooks, 1, {});
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().detail, "'where' parameter is invalid.; Check field names.");
-}
-
-TEST(ArcGISClientPaging, ClassifiesArcGIS5xxCodesLikeHttpStatuses) {
-	// HTTP 503 is RateLimited and other 5xx are ServerError, so the same codes
-	// in an ArcGIS error object mean the same, and are retried the same.
-	for (const auto& [code, expected] :
-		 {std::pair{503, ErrorCode::RateLimited}, std::pair{500, ErrorCode::ServerError}}) {
-		std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-		transport->responses.assign(RetryPolicy{}.max_attempts, {200, arcgis_error_body(code), {}});
+	for (const Case& c : cases) {
+		const std::shared_ptr<FixedTransport> transport =
+			std::make_shared<FixedTransport>(std::format(R"({{"error":{}}})", c.error));
 		const ArcGISClient client{transport};
 
-		const Result<CategoricalOutlookPayload> result = client.query_categorical(1);
+		const Result<std::vector<std::string>> raw =
+			client.query_layer(ArcGISService::Outlooks, 1, {});
+		const Result<CategoricalOutlookPayload> typed = client.query_categorical(1);
 
-		ASSERT_FALSE(result) << code;
-		EXPECT_EQ(result.error().code, expected) << code;
-		EXPECT_EQ(result.error().http_status, code);
-		EXPECT_EQ(result.error().message, "Busy");
-		// The ArcGIS error itself, not one rebuilt from the status.
-		EXPECT_EQ(result.error().detail, std::format("arcgisCode={}", code));
-		EXPECT_EQ(transport->requests.size(), RetryPolicy{}.max_attempts) << code;
+		ASSERT_FALSE(raw) << c.error;
+		ASSERT_FALSE(typed) << c.error;
+		for (const Error& error : {raw.error(), typed.error()}) {
+			EXPECT_EQ(error.code, c.code) << c.error;
+			EXPECT_EQ(error.http_status, c.http_status) << c.error;
+			EXPECT_EQ(error.message, c.message) << c.error;
+			EXPECT_EQ(error.detail, c.detail) << c.error;
+		}
+		EXPECT_EQ(transport->calls, 2) << c.error;
 	}
 }
 
-TEST(ArcGISClientPaging, RetriesTransientArcGISErrorsSentWithHttp200) {
-	for (const std::int32_t code : {429, 500, 503}) {
-		std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-		transport->responses = {{200, arcgis_error_body(code), {}}, empty_feature_collection()};
-		const ArcGISClient client{transport};
+TEST(ArcGISClientPaging, TransientArcGISErrorsAreRetriedLikeTheSameHttpStatus) {
+	// HTTP 429 and 503 are RateLimited and other 5xx ServerError, so the same
+	// codes in an ArcGIS error object mean the same and are retried the same.
+	// Each query waits out the client's real backoff, so they run side by side.
+	using Outcome = std::pair<Result<std::vector<std::string>>, std::size_t>;
+	const auto after_errors = [](std::int32_t code, std::size_t errors) {
+		return std::async(std::launch::async, [code, errors]() -> Outcome {
+			const std::shared_ptr<RecordingTransport> transport =
+				std::make_shared<RecordingTransport>();
+			transport->responses.assign(errors, {200, arcgis_error_body(code), {}});
+			transport->responses.push_back(empty_feature_collection());
+			Result<std::vector<std::string>> pages =
+				ArcGISClient{transport}.query_layer(ArcGISService::Outlooks, 1, {});
+			return {std::move(pages), transport->requests.size()};
+		});
+	};
+	struct Run {
+		std::int32_t code;
+		ErrorCode after_every_attempt;
+		std::future<Outcome> once;
+		std::future<Outcome> every_attempt;
+	};
+	const std::size_t attempts = RetryPolicy{}.max_attempts;
+	std::vector<Run> runs;
+	for (const auto& [code, expected] :
+		 {std::pair{429, ErrorCode::RateLimited}, std::pair{503, ErrorCode::RateLimited},
+		  std::pair{500, ErrorCode::ServerError}}) {
+		runs.push_back({code, expected, after_errors(code, 1), after_errors(code, attempts)});
+	}
 
-		const Result<std::vector<std::string>> result =
-			client.query_layer(ArcGISService::Outlooks, 1, {});
-
-		ASSERT_TRUE(result) << code << ": " << result.error().message;
+	for (Run& run : runs) {
+		const auto [recovered, recovered_requests] = run.once.get();
+		ASSERT_TRUE(recovered) << run.code << ": " << recovered.error().message;
 		// The error body is not a page.
-		ASSERT_EQ(result->size(), 1u) << code;
-		EXPECT_EQ((*result)[0], empty_feature_collection().body);
-		EXPECT_EQ(transport->requests.size(), 2u) << code;
+		EXPECT_EQ(*recovered, std::vector<std::string>{empty_feature_collection().body})
+			<< run.code;
+		EXPECT_EQ(recovered_requests, 2u) << run.code;
+
+		const auto [failed, failed_requests] = run.every_attempt.get();
+		ASSERT_FALSE(failed) << run.code;
+		EXPECT_EQ(failed.error().code, run.after_every_attempt) << run.code;
+		EXPECT_EQ(failed.error().http_status, run.code);
+		EXPECT_EQ(failed.error().message, "Busy") << run.code;
+		// The ArcGIS error itself, not one rebuilt from the status.
+		EXPECT_EQ(failed.error().detail, std::format("arcgisCode={}", run.code));
+		EXPECT_EQ(failed_requests, attempts) << run.code;
 	}
 }
 
@@ -566,37 +578,6 @@ TEST(ArcGISClientPaging, ARetriedPageReportsItsLastAttempt) {
 	EXPECT_EQ(result.error().message, "gone");
 	EXPECT_EQ(result.error().detail, "");
 	EXPECT_EQ(transport->requests.size(), 2u);
-}
-
-TEST(ArcGISClientPaging, OtherArcGISCodesAreAskedOnce) {
-	for (const std::int32_t code : {403, 404, 498, 1000}) {
-		std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-		transport->responses = {{200, arcgis_error_body(code), {}}, empty_feature_collection()};
-		const ArcGISClient client{transport};
-
-		EXPECT_FALSE(client.query_layer(ArcGISService::Outlooks, 1, {})) << code;
-		EXPECT_EQ(transport->requests.size(), 1u) << code;
-	}
-}
-
-TEST(ArcGISClientPaging, AnArcGISErrorWithoutACodeDoesNotInventOne) {
-	for (const std::string_view error :
-		 {R"({"message":"Query failed."})", R"({"code":null,"message":"Query failed."})",
-		  R"({"code":"abc","message":"Query failed."})"}) {
-		std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-		transport->responses = {{200, std::format(R"({{"error":{}}})", error), {}}};
-		const ArcGISClient client{transport};
-
-		const Result<std::vector<std::string>> result =
-			client.query_layer(ArcGISService::Outlooks, 1, {});
-
-		ASSERT_FALSE(result) << error;
-		EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest) << error;
-		EXPECT_EQ(result.error().http_status, 0) << error;
-		EXPECT_EQ(result.error().message, "Query failed.") << error;
-		EXPECT_EQ(result.error().detail.find("400"), std::string::npos) << result.error().detail;
-		EXPECT_EQ(transport->requests.size(), 1u) << error;
-	}
 }
 
 // ===== Bounds on one call =====
@@ -657,58 +638,41 @@ TEST(ArcGISClientLimits, ProjectionBudgetSpansBothFireWeatherLayers) {
 	EXPECT_EQ(transport->requests.size(), 2u);
 }
 
-TEST(ArcGISClientLimits, PagesWithinTheProjectionBudgetStillMerge) {
-	// 200 features need 759,800 added points.
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+TEST(ArcGISClientLimits, EachCallHasItsOwnProjectionBudget) {
+	// 200 features need 759,800 added points: within the budget across two
+	// pages, and again on the next call.
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
 	transport->responses = {{200, mercator_page(100, true), {}},
-							{200, mercator_page(100, false), {}}};
+							{200, mercator_page(100, false), {}},
+							{200, mercator_page(200, false), {}}};
 	const ArcGISClient client{transport};
 
-	const Result<Day48OutlookPayload> result = client.query_day4_8(4);
+	const Result<Day48OutlookPayload> paged = client.query_day4_8(4);
+	const Result<Day48OutlookPayload> next = client.query_day4_8(4);
 
-	ASSERT_TRUE(result) << result.error().message;
-	EXPECT_EQ(result->features.size(), 200u);
+	ASSERT_TRUE(paged) << paged.error().message;
+	EXPECT_EQ(paged->features.size(), 200u);
+	ASSERT_TRUE(next) << next.error().message;
+	EXPECT_EQ(next->features.size(), 200u);
 }
 
-TEST(ArcGISClientLimits, EachCallStartsWithAFreshProjectionBudget) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(2, {200, mercator_page(200, false), {}});
-	const ArcGISClient client{transport};
-
-	EXPECT_TRUE(client.query_day4_8(4));
-	EXPECT_TRUE(client.query_day4_8(4));
-}
-
-TEST(ArcGISClientLimits, RawLayerQueryBoundsTheBytesItRetains) {
+TEST(ArcGISClientLimits, PagedQueriesBoundTheBytesOneCallAccepts) {
 	// A custom transport enforces no response limit of its own.
 	constexpr std::size_t kPageBytes = 1024UL * 1024UL;
 	const std::size_t limit = ClientConfig{}.max_response_bytes;
-	std::shared_ptr<PaddedPagesTransport> transport =
-		std::make_shared<PaddedPagesTransport>(kPageBytes, true);
-	const ArcGISClient client{transport};
+	for (const bool typed : {false, true}) {
+		const std::shared_ptr<PaddedPagesTransport> transport =
+			std::make_shared<PaddedPagesTransport>(kPageBytes, true);
+		const ArcGISClient client{transport};
 
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::Outlooks, 1, {});
+		const ErrorCode outcome =
+			typed ? outcome_of([&] { return client.query_categorical(1); })
+				  : outcome_of([&] { return client.query_layer(ArcGISService::Outlooks, 1, {}); });
 
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest) << result.error().message;
-	EXPECT_LT(transport->calls, ArcGISPager{}.max_pages());
-	EXPECT_LE(transport->bytes_served, limit + 2 * kPageBytes);
-}
-
-TEST(ArcGISClientLimits, TypedQueriesBoundTheBytesOneCallAccepts) {
-	constexpr std::size_t kPageBytes = 1024UL * 1024UL;
-	const std::size_t limit = ClientConfig{}.max_response_bytes;
-	std::shared_ptr<PaddedPagesTransport> transport =
-		std::make_shared<PaddedPagesTransport>(kPageBytes, true);
-	const ArcGISClient client{transport};
-
-	const Result<CategoricalOutlookPayload> result = client.query_categorical(1);
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest) << result.error().message;
-	EXPECT_LT(transport->calls, ArcGISPager{}.max_pages());
-	EXPECT_LE(transport->bytes_served, limit + 2 * kPageBytes);
+		EXPECT_EQ(outcome, ErrorCode::InvalidRequest) << "typed=" << typed;
+		EXPECT_LT(transport->calls, ArcGISPager{}.max_pages()) << "typed=" << typed;
+		EXPECT_LE(transport->bytes_served, limit + 2 * kPageBytes) << "typed=" << typed;
+	}
 }
 
 TEST(ArcGISClientLimits, TheByteLimitSpansBothFireWeatherLayers) {
@@ -737,6 +701,21 @@ TEST(ArcGISClientLimits, AnOversizedFirstPageLeavesNoRoomForASecond) {
 	ASSERT_FALSE(result);
 	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest) << result.error().message;
 	EXPECT_EQ(transport->calls, 2);
+}
+
+TEST(ArcGISClientLimits, ASingleResponseIsTheTransportsToBound) {
+	// The limit is on what paging adds: one response over it is accepted.
+	const std::size_t limit = ClientConfig{}.max_response_bytes;
+	std::shared_ptr<PaddedPagesTransport> transport =
+		std::make_shared<PaddedPagesTransport>(limit + 1, false);
+	const ArcGISClient client{transport};
+
+	const Result<std::vector<std::string>> result =
+		client.query_layer(ArcGISService::Outlooks, 1, {});
+
+	ASSERT_TRUE(result) << result.error().message;
+	ASSERT_EQ(result->size(), 1u);
+	EXPECT_EQ((*result)[0].size(), transport->bytes_served);
 }
 
 TEST(CallBudget, CapsTheBytesOfEveryPageAfterTheFirst) {
@@ -776,138 +755,27 @@ TEST(CallBudget, TakesItsByteLimitFromAnHttpClientTransport) {
 	EXPECT_EQ(detail::call_byte_limit(RecordingTransport{}), ClientConfig{}.max_response_bytes);
 }
 
-TEST(ArcGISClientLimits, ASingleResponseIsTheTransportsToBound) {
-	// The limit is on what paging adds: one response over it is accepted.
-	const std::size_t limit = ClientConfig{}.max_response_bytes;
-	std::shared_ptr<PaddedPagesTransport> transport =
-		std::make_shared<PaddedPagesTransport>(limit + 1, false);
-	const ArcGISClient client{transport};
+TEST(Feed404Semantics, OnlyAStaticFeed404MeansNoActiveOutlook) {
+	// SPC's static products answer 404 when nothing is issued. A 404 from
+	// ArcGIS or IEM is a real fault.
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	transport->responses.assign(3, {404, "<html><title>404 Not Found</title></html>", {}});
 
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::Outlooks, 1, {});
+	const Result<CategoricalOutlookPayload> feed = StaticFeedClient{transport}.day_categorical(1);
+	const Result<CategoricalOutlookPayload> arcgis = ArcGISClient{transport}.query_categorical(1);
+	const Result<WatchPayload> archive = ArchiveClient{transport}.watches();
 
-	ASSERT_TRUE(result) << result.error().message;
-	ASSERT_EQ(result->size(), 1u);
-	EXPECT_EQ((*result)[0].size(), transport->bytes_served);
-}
-
-// ===== What a 404 means =====
-//
-// SPC's static products answer 404 when nothing is issued. Any other 404 is a
-// real fault, and ArcGIS reports a retired service as HTTP 200 with
-// {"error":{"code":404}}.
-
-TEST(Feed404Semantics, StaticFeedReadsSpcHtml404AsNoActiveOutlook) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{404, "<html><title>404 Not Found</title></html>", {}}};
-	StaticFeedClient client{transport};
-
-	const Result<CategoricalOutlookPayload> result = client.day_categorical(1);
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::FeedUnavailable);
-	EXPECT_TRUE(result.error().is_feed_unavailable());
-	EXPECT_EQ(result.error().http_status, 404);
-}
-
-TEST(Feed404Semantics, ArcGisTransport404IsAGenuineNotFound) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{404, "<html>not found</html>", {}}};
-	ArcGISClient client{transport};
-
-	const Result<CategoricalOutlookPayload> result = client.query_categorical(1);
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::NotFound);
-	EXPECT_FALSE(result.error().is_feed_unavailable());
-}
-
-TEST(Feed404Semantics, ArcGisLogicalNotFoundIsAGenuineNotFound) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	// The live body for a retired MapServer path.
-	transport->responses = {
-		{200,
-		 R"({"error":{"code":404,"message":"Service outlooks/SPC_wx_outlks_RETIRED/MapServer not found ","details":[]}})",
-		 {}},
-	};
-	ArcGISClient client{transport};
-
-	const Result<CategoricalOutlookPayload> result = client.query_categorical(1);
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::NotFound);
-	EXPECT_FALSE(result.error().is_feed_unavailable());
-	EXPECT_NE(result.error().message.find("not found"), std::string::npos);
-}
-
-TEST(Feed404Semantics, ArcGisCodeThatIsNotAnHttpStatusStaysOutOfHttpStatus) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {
-		{200,
-		 R"({"error":{"code":1000,"message":"Unable to complete operation.","details":[]}})",
-		 {}},
-	};
-	ArcGISClient client{transport};
-
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::Outlooks, 1, {});
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest);
-	EXPECT_EQ(result.error().http_status, 0);
-	EXPECT_NE(result.error().detail.find("1000"), std::string::npos);
-}
-
-TEST(Feed404Semantics, ArchiveTransport404IsAGenuineNotFound) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{404, "<html>gone</html>", {}}};
-	ArchiveClient client{transport};
-
-	const Result<WatchPayload> result = client.watches();
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::NotFound);
-	EXPECT_FALSE(result.error().is_feed_unavailable());
-}
-
-TEST(ArcGISClientRouting, AnEmptyMesoscaleLayerIsAnEmptyResult) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {
-		{200, test::read_fixture("arcgis_mesoscale_discussion_noarea.esri.json"), {}}};
-	const ArcGISClient client{transport};
-
-	const Result<MesoscalePayload> result = client.query_active_md();
-
-	ASSERT_TRUE(result);
-	EXPECT_TRUE(result->discussions.empty());
-}
-
-TEST(ArcGISClientRouting, AsksForAStableOrderWhilePaging) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {empty_feature_collection(), empty_feature_collection()};
-	const ArcGISClient client{transport};
-
-	// Typed queries order by objectid; raw queries only when asked.
-	ASSERT_TRUE(client.query_categorical(1));
-	ASSERT_TRUE(client.query_layer(ArcGISService::Outlooks, 1, {}));
-
-	ASSERT_EQ(transport->requests.size(), 2u);
-	EXPECT_NE(transport->requests[0].find("&orderByFields=objectid"), std::string::npos);
-	EXPECT_EQ(transport->requests[1].find("orderByFields"), std::string::npos);
-}
-
-TEST(ArcGISClientRouting, RejectsNonJsonFormatsBeforeNetworkAccess) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	const ArcGISClient client{transport};
-	QueryParams params;
-	params.f = "kmz";
-
-	const Result<std::vector<std::string>> result =
-		client.query_layer(ArcGISService::FireWeather, 1, params);
-
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::InvalidRequest);
-	EXPECT_TRUE(transport->requests.empty());
+	ASSERT_FALSE(feed);
+	EXPECT_EQ(feed.error().code, ErrorCode::FeedUnavailable);
+	EXPECT_TRUE(feed.error().is_feed_unavailable());
+	EXPECT_EQ(feed.error().http_status, 404);
+	ASSERT_FALSE(arcgis);
+	ASSERT_FALSE(archive);
+	for (const Error& error : {arcgis.error(), archive.error()}) {
+		EXPECT_EQ(error.code, ErrorCode::NotFound);
+		EXPECT_FALSE(error.is_feed_unavailable());
+	}
+	EXPECT_EQ(transport->requests.size(), 3u);
 }
 
 TEST(ClientErrors, AnOversizedErrorBodyIsNotParsed) {
@@ -940,22 +808,6 @@ TEST(ClientErrors, PreservesNonArcGisJsonErrorBodies) {
 	const Error arcgis_helper_no_msg = Error::from_arcgis(500, R"({"error":{"code":500}})");
 	EXPECT_EQ(arcgis_helper_no_msg.message, "ArcGIS error 500");
 	EXPECT_EQ(arcgis_helper_no_msg.detail, "arcgisCode=500");
-}
-
-TEST(ClientErrors, AMalformedBodyIsAParseErrorNotAnException) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{200, "<html>maintenance</html>", {}},
-							{200, "<html>maintenance</html>", {}}};
-	const StaticFeedClient feeds{transport};
-	const ArcGISClient arcgis{transport};
-
-	const Result<CategoricalOutlookPayload> from_feed = feeds.day_categorical(1);
-	const Result<CategoricalOutlookPayload> from_arcgis = arcgis.query_categorical(1);
-
-	ASSERT_FALSE(from_feed);
-	ASSERT_FALSE(from_arcgis);
-	EXPECT_EQ(from_feed.error().code, ErrorCode::ParseError);
-	EXPECT_EQ(from_arcgis.error().code, ErrorCode::ParseError);
 }
 
 TEST(ClientErrors, AnAllocationFailureIsAnErrorNotAnException) {
@@ -995,16 +847,73 @@ TEST(ClientErrors, AnExceptionOutsideStdFromATransportPropagates) {
 	EXPECT_EQ(transport->calls, 2);
 }
 
-TEST(ClientErrors, UnsupportedEsriProjectionBecomesParseError) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {
-		{200,
-		 R"({"spatialReference":{"wkid":32612},"features":[{"attributes":{"dn":5},"geometry":{"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]}}]})",
-		 {}}};
-	const ArcGISClient client{transport};
-	const Result<FireWeatherPayload> result = client.query_fire_weather(1);
-	ASSERT_FALSE(result);
-	EXPECT_EQ(result.error().code, ErrorCode::ParseError);
+/// What parse_categorical throws for `body`, or "" if it does not throw.
+std::string parse_categorical_error(const std::string& body) {
+	try {
+		(void)parse_categorical(body, 1);
+	} catch (const std::runtime_error& e) {
+		return e.what();
+	}
+	return {};
+}
+
+/// "<code>: <message>" for a failed result.
+template <typename T>
+std::string failure(const Result<T>& result) {
+	if (result) {
+		return "succeeded";
+	}
+	return std::format("{}: {}", to_string(result.error().code), result.error().message);
+}
+
+TEST(ClientParity, AMalformedBodyFailsWithTheParsersMessage) {
+	// Truncated bodies matter most: Glaze words some truncations differently
+	// depending on how it reads the buffer. It also reads a number that ends
+	// the input on a different path from one followed by more JSON.
+	std::vector<std::string> bodies = {
+		read_fixture("spc_404_no_active_outlook.html"),
+		"",
+		" ",
+		"{",
+		R"({"features":[)",
+		R"({"features":[1,2)",
+		R"({"a":"x")",
+		R"({"features":[]}garbage)",
+		R"({"features":[]}{})",
+		R"({"features":[]} true)",
+		"{\"features\":[]}\x01",
+		std::string{R"({"features":[]})"} + '\0' + "{}",
+		read_fixture("arcgis_day1_categorical.geojson").substr(0, 5000),
+	};
+	for (const std::string_view number :
+		 {"1e", "1e+", "1E-", "1.", ".5", "01", "-", "+1", "1.e5"}) {
+		bodies.emplace_back(number);
+		bodies.push_back(std::format(R"({{"features":[{{"properties":{{"DN":{}}}}}]}})", number));
+	}
+
+	for (const std::string& body : bodies) {
+		const std::string thrown = parse_categorical_error(body);
+		ASSERT_FALSE(thrown.empty()) << "parse_categorical accepted: " << body.substr(0, 40);
+		const std::string expected = "ParseError: " + thrown;
+		const std::shared_ptr<FixedTransport> transport = std::make_shared<FixedTransport>(body);
+
+		EXPECT_EQ(failure(ArcGISClient{transport}.query_categorical(1)), expected);
+		EXPECT_EQ(failure(ArcGISClient{transport}.query_layer(ArcGISService::Outlooks, 1, {})),
+				  expected);
+		EXPECT_EQ(failure(StaticFeedClient{transport}.day_categorical(1)), expected);
+		EXPECT_EQ(failure(ArchiveClient{transport}.watches()), expected);
+	}
+}
+
+TEST(ClientParity, TrailingJsonWhitespaceIsAccepted) {
+	const std::string body = "{\"features\":[]} \r\n\t";
+	const std::shared_ptr<FixedTransport> transport = std::make_shared<FixedTransport>(body);
+
+	EXPECT_NO_THROW((void)parse_categorical(body, 1));
+	EXPECT_TRUE(ArcGISClient{transport}.query_categorical(1));
+	EXPECT_TRUE(ArcGISClient{transport}.query_layer(ArcGISService::Outlooks, 1, {}));
+	EXPECT_TRUE(StaticFeedClient{transport}.day_categorical(1));
+	EXPECT_TRUE(ArchiveClient{transport}.watches());
 }
 
 /// Records when each request arrives.
@@ -1034,47 +943,11 @@ TEST(ArchiveClientLimits, SendsTwoRequestsAtOnceThenOnePerSecond) {
 	EXPECT_GE(transport->arrivals[2] - transport->arrivals[0], std::chrono::milliseconds{900});
 }
 
-// ===== ArchiveClient (IEM) URLs =====
-//
-// Every value is percent-encoded: an ISO offset's '+' would decode as a space
-// and a raw '&' would inject a parameter.
-
-TEST(ArchiveClientRouting, PercentEncodesTheWatchTimestamp) {
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{200, R"({"features":[]})", {}}};
-	ArchiveClient client{transport};
-
-	ASSERT_TRUE(client.watches("202605191200&x=1"));
-
-	ASSERT_EQ(transport->requests.size(), 1u);
-	EXPECT_EQ(transport->requests[0],
-			  "https://mesonet.agron.iastate.edu/json/spcwatch.py?ts=202605191200%26x%3D1");
-}
-
-TEST(ArchiveClientRouting, PercentEncodesIsoOffsetsAndFiltersByOfficeWithWfos) {
-	// IEM ignores `wfo=` on lsr.geojson and returns every office; `wfos=` filters.
-	std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses = {{200, R"({"features":[]})", {}}};
-	ArchiveClient client{transport};
-
-	ASSERT_TRUE(client.storm_reports("2026-05-19T12:00:00+00:00", "2026-05-20T12:00:00+00:00",
-									 "ICT&sts=1900-01-01"));
-
-	ASSERT_EQ(transport->requests.size(), 1u);
-	EXPECT_EQ(transport->requests[0],
-			  "https://mesonet.agron.iastate.edu/geojson/lsr.geojson"
-			  "?sts=2026-05-19T12%3A00%3A00%2B00%3A00&ets=2026-05-20T12%3A00%3A00%2B00%3A00"
-			  "&wfos=ICT%26sts%3D1900-01-01");
-}
-
-TEST(Version, TheHeaderAndTheLibraryReportTheProjectVersion) {
-	EXPECT_EQ(std::string_view{SPC_VERSION_STRING}, SPC_PROJECT_VERSION);
-	EXPECT_EQ(version(), SPC_PROJECT_VERSION);
-}
-
-TEST(Version, TheDefaultUserAgentCarriesTheProjectVersion) {
+TEST(Version, TheHeaderLibraryAndUserAgentCarryTheProjectVersion) {
 	const ClientConfig config;
 
+	EXPECT_EQ(std::string_view{SPC_VERSION_STRING}, SPC_PROJECT_VERSION);
+	EXPECT_EQ(version(), SPC_PROJECT_VERSION);
 	EXPECT_NE(config.user_agent.find(SPC_PROJECT_VERSION), std::string::npos)
 		<< "user_agent \"" << config.user_agent << "\" does not carry version "
 		<< SPC_PROJECT_VERSION;

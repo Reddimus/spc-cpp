@@ -31,26 +31,19 @@ TEST(Geometry, TriangleOverOklahoma) {
 	EXPECT_FALSE(point_in_polygon(-100.0, 32.0, ok_tri)); // too far south
 }
 
-TEST(Geometry, MultiRingFeature) {
-	OutlookFeature feat;
-	feat.rings.push_back({{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}, {0.0, 0.0}});
-	feat.rings.push_back({{10.0, 10.0}, {11.0, 10.0}, {11.0, 11.0}, {10.0, 11.0}, {10.0, 10.0}});
-	EXPECT_TRUE(point_in_feature(0.5, 0.5, feat));
-	EXPECT_TRUE(point_in_feature(10.5, 10.5, feat));
-	EXPECT_FALSE(point_in_feature(5.0, 5.0, feat));
-}
-
-const Polygon kUnitSquare = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}, {0.0, 0.0}};
-
+/// A point is in a feature when it is in any of its rings.
 template <typename Feature>
 void expect_membership_for() {
 	Feature feature;
-	feature.rings.push_back(kUnitSquare);
+	feature.rings.push_back({{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}, {0.0, 0.0}});
+	feature.rings.push_back({{10.0, 10.0}, {11.0, 10.0}, {11.0, 11.0}, {10.0, 11.0}, {10.0, 10.0}});
 	EXPECT_TRUE(point_in_feature(0.5, 0.5, feature));
-	EXPECT_FALSE(point_in_feature(2.0, 2.0, feature));
+	EXPECT_TRUE(point_in_feature(10.5, 10.5, feature));
+	EXPECT_FALSE(point_in_feature(5.0, 5.0, feature));
 }
 
 TEST(Geometry, EveryFeatureTypeWithRingsSupportsMembership) {
+	expect_membership_for<OutlookFeature>();
 	expect_membership_for<ProbOutlookFeature>();
 	expect_membership_for<Day48Feature>();
 	expect_membership_for<ConditionalIntensityFeature>();

@@ -1,11 +1,13 @@
 /// @file test_golden.cpp
 /// @brief Each public parser's output on every fixture it reads, compared
 /// byte for byte with tests/golden/<fixture>.txt, so a refactor cannot change
-/// parsed output unnoticed.
+/// parsed output unnoticed. The client that serves each fixture must return
+/// that same output for the same body.
 ///
 /// After an intended change, rerun with SPC_UPDATE_GOLDEN=1 to rewrite the
 /// files, then review the diff.
 
+#include "spc/api.hpp"
 #include "spc/models/convective.hpp"
 #include "spc/models/fire_weather.hpp"
 #include "spc/models/mesoscale.hpp"
@@ -14,16 +16,19 @@
 #include "spc/models/watch.hpp"
 #include "support/fixtures.hpp"
 #include "support/payload_text.hpp"
+#include "support/transports.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <sstream>
@@ -38,15 +43,61 @@ using test::quote;
 using test::read_fixture;
 using test::to_text;
 
+enum class Product {
+	Categorical,
+	Probabilistic,
+	ConditionalIntensity,
+	Day48,
+	FireWeather,
+	Mesoscale,
+	Watches,
+	StormReports
+};
+enum class Source { StaticFeed, ArcGIS, Archive };
+
 struct GoldenCase {
 	const char* fixture;
-	std::string (*render)(std::string_view body);
+	Source source;
+	Product product;
+	std::int32_t day = 0;
+	const char* hazard = "";
 };
 
 // Names the case in gtest's failure output.
 void PrintTo(const GoldenCase& golden, std::ostream* out) {
 	*out << golden.fixture;
 }
+
+const std::vector<GoldenCase> kCases = {
+	{"day1otlk_cat.nolyr.geojson", Source::StaticFeed, Product::Categorical, 1},
+	{"day2otlk_cat.nolyr.geojson", Source::StaticFeed, Product::Categorical, 2},
+	{"day3otlk_cat.nolyr.geojson", Source::StaticFeed, Product::Categorical, 3},
+	{"arcgis_day1_categorical.geojson", Source::ArcGIS, Product::Categorical, 1},
+	{"arcgis_day2_categorical.geojson", Source::ArcGIS, Product::Categorical, 2},
+	{"arcgis_day3_categorical.geojson", Source::ArcGIS, Product::Categorical, 3},
+	{"arcgis_day1_prob_tornado.geojson", Source::ArcGIS, Product::Probabilistic, 1, "tornado"},
+	{"arcgis_day1_prob_hail.geojson", Source::ArcGIS, Product::Probabilistic, 1, "hail"},
+	{"arcgis_day1_prob_wind.geojson", Source::ArcGIS, Product::Probabilistic, 1, "wind"},
+	{"arcgis_day2_prob_wind.geojson", Source::ArcGIS, Product::Probabilistic, 2, "wind"},
+	{"arcgis_day1_categorical.esri.json", Source::ArcGIS, Product::Categorical, 1},
+	{"arcgis_day2_categorical.esri.json", Source::ArcGIS, Product::Categorical, 2},
+	{"arcgis_day3_categorical.esri.json", Source::ArcGIS, Product::Categorical, 3},
+	{"arcgis_day1_prob_tornado.esri.json", Source::ArcGIS, Product::Probabilistic, 1, "tornado"},
+	{"arcgis_day1_prob_hail.esri.json", Source::ArcGIS, Product::Probabilistic, 1, "hail"},
+	{"arcgis_day1_prob_wind.esri.json", Source::ArcGIS, Product::Probabilistic, 1, "wind"},
+	{"arcgis_day2_prob_wind.esri.json", Source::ArcGIS, Product::Probabilistic, 2, "wind"},
+	{"arcgis_day1_torn_conditional_intensity.esri.json", Source::ArcGIS,
+	 Product::ConditionalIntensity, 1, "tornado"},
+	{"day1otlk_torn.nolyr.geojson", Source::StaticFeed, Product::Probabilistic, 1, "tornado"},
+	{"day4prob.nolyr.geojson", Source::StaticFeed, Product::Day48, 4},
+	{"arcgis_day4_8_nonempty.synthetic.json", Source::ArcGIS, Product::Day48, 4},
+	{"arcgis_day1_fire_weather.esri.json", Source::ArcGIS, Product::FireWeather, 1},
+	{"arcgis_day2_fire_weather.esri.json", Source::ArcGIS, Product::FireWeather, 2},
+	{"arcgis_mesoscale_discussion.esri.json", Source::ArcGIS, Product::Mesoscale},
+	{"arcgis_mesoscale_discussion_noarea.esri.json", Source::ArcGIS, Product::Mesoscale},
+	{"iem_spc_watch.json", Source::Archive, Product::Watches},
+	{"iem_storm_reports.json", Source::Archive, Product::StormReports},
+};
 
 // Only these captured Esri fixtures require transcendental projection math.
 // Round their test rendering to sub-millimeter degrees to ignore libm rounding.
@@ -63,63 +114,68 @@ std::string projected_fire_weather_text(std::string_view body, std::int32_t day)
 	return to_text(payload);
 }
 
-const std::vector<GoldenCase> kCases = {
-	{"day1otlk_cat.nolyr.geojson",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 1)); }},
-	{"day2otlk_cat.nolyr.geojson",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 2)); }},
-	{"day3otlk_cat.nolyr.geojson",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 3)); }},
-	{"arcgis_day1_categorical.geojson",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 1)); }},
-	{"arcgis_day2_categorical.geojson",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 2)); }},
-	{"arcgis_day3_categorical.geojson",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 3)); }},
-	{"arcgis_day1_prob_tornado.geojson",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "tornado")); }},
-	{"arcgis_day1_prob_hail.geojson",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "hail")); }},
-	{"arcgis_day1_prob_wind.geojson",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "wind")); }},
-	{"arcgis_day2_prob_wind.geojson",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 2, "wind")); }},
-	{"arcgis_day1_categorical.esri.json",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 1)); }},
-	{"arcgis_day2_categorical.esri.json",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 2)); }},
-	{"arcgis_day3_categorical.esri.json",
-	 [](std::string_view body) { return to_text(parse_categorical(body, 3)); }},
-	{"arcgis_day1_prob_tornado.esri.json",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "tornado")); }},
-	{"arcgis_day1_prob_hail.esri.json",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "hail")); }},
-	{"arcgis_day1_prob_wind.esri.json",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "wind")); }},
-	{"arcgis_day2_prob_wind.esri.json",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 2, "wind")); }},
-	{"arcgis_day1_torn_conditional_intensity.esri.json",
-	 [](std::string_view body) {
-		 return to_text(parse_conditional_intensity(body, 1, "tornado"));
-	 }},
-	{"day1otlk_torn.nolyr.geojson",
-	 [](std::string_view body) { return to_text(parse_probabilistic(body, 1, "tornado")); }},
-	{"day4prob.nolyr.geojson",
-	 [](std::string_view body) { return to_text(parse_day4_8(body, 4)); }},
-	{"arcgis_day4_8_nonempty.synthetic.json",
-	 [](std::string_view body) { return to_text(parse_day4_8(body, 4)); }},
-	{"arcgis_day1_fire_weather.esri.json",
-	 [](std::string_view body) { return projected_fire_weather_text(body, 1); }},
-	{"arcgis_day2_fire_weather.esri.json",
-	 [](std::string_view body) { return projected_fire_weather_text(body, 2); }},
-	{"arcgis_mesoscale_discussion.esri.json",
-	 [](std::string_view body) { return to_text(parse_mesoscale_discussions(body)); }},
-	{"arcgis_mesoscale_discussion_noarea.esri.json",
-	 [](std::string_view body) { return to_text(parse_mesoscale_discussions(body)); }},
-	{"iem_spc_watch.json", [](std::string_view body) { return to_text(parse_watches(body)); }},
-	{"iem_storm_reports.json",
-	 [](std::string_view body) { return to_text(parse_storm_reports(body)); }},
-};
+std::string parsed(const GoldenCase& c, std::string_view body) {
+	switch (c.product) {
+		case Product::Categorical:
+			return to_text(parse_categorical(body, c.day));
+		case Product::Probabilistic:
+			return to_text(parse_probabilistic(body, c.day, c.hazard));
+		case Product::ConditionalIntensity:
+			return to_text(parse_conditional_intensity(body, c.day, c.hazard));
+		case Product::Day48:
+			return to_text(parse_day4_8(body, c.day));
+		case Product::FireWeather:
+			return projected_fire_weather_text(body, c.day);
+		case Product::Mesoscale:
+			return to_text(parse_mesoscale_discussions(body));
+		case Product::Watches:
+			return to_text(parse_watches(body));
+		case Product::StormReports:
+			return to_text(parse_storm_reports(body));
+	}
+	return {};
+}
+
+template <typename Payload>
+std::string text_of(const Result<Payload>& result) {
+	if (!result) {
+		return std::format("error {}: {}", to_string(result.error().code), result.error().message);
+	}
+	return to_text(*result);
+}
+
+/// What the client that serves `c` returns when every response is `body`.
+/// Fire weather is left out: its client merges two layers, which
+/// ArcGISClientRouting.FireWeatherMergesBothLayersOfTheDay checks.
+std::optional<std::string> fetched(const GoldenCase& c, const std::string& body) {
+	const std::shared_ptr<test::FixedTransport> transport =
+		std::make_shared<test::FixedTransport>(body);
+	const StaticFeedClient feeds{transport};
+	const ArcGISClient arcgis{transport};
+	const ArchiveClient archive{transport};
+	const bool from_feed = c.source == Source::StaticFeed;
+	switch (c.product) {
+		case Product::Categorical:
+			return text_of(from_feed ? feeds.day_categorical(c.day)
+									 : arcgis.query_categorical(c.day));
+		case Product::Probabilistic:
+			return text_of(from_feed ? feeds.day_probabilistic(c.day, c.hazard)
+									 : arcgis.query_probabilistic(c.day, c.hazard));
+		case Product::ConditionalIntensity:
+			return text_of(arcgis.query_conditional_intensity(c.day, c.hazard));
+		case Product::Day48:
+			return text_of(from_feed ? feeds.day4_8(c.day) : arcgis.query_day4_8(c.day));
+		case Product::FireWeather:
+			return std::nullopt;
+		case Product::Mesoscale:
+			return text_of(arcgis.query_active_md());
+		case Product::Watches:
+			return text_of(archive.watches());
+		case Product::StormReports:
+			return text_of(archive.storm_reports("2024-04-26T00:00Z", "2024-04-27T00:00Z"));
+	}
+	return std::nullopt;
+}
 
 // Fixtures no public parser reads.
 const std::vector<std::string_view> kNotParsed = {
@@ -177,7 +233,12 @@ class Golden : public testing::TestWithParam<GoldenCase> {};
 
 TEST_P(Golden, MatchesTheSavedOutput) {
 	const GoldenCase& golden = GetParam();
-	const std::string actual = golden.render(read_fixture(golden.fixture));
+	const std::string body = read_fixture(golden.fixture);
+	const std::string actual = parsed(golden, body);
+	if (const std::optional<std::string> client = fetched(golden, body)) {
+		EXPECT_TRUE(*client == actual) << "the client's result differs from the parser's: "
+									   << first_difference(actual, *client);
+	}
 	const std::filesystem::path path = golden_path(golden.fixture);
 	if (updating()) {
 		std::filesystem::create_directories(path.parent_path());

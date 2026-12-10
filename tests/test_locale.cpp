@@ -9,6 +9,7 @@
 #include "spc/models/fire_weather.hpp"
 #include "spc/models/outlook.hpp"
 #include "support/fixtures.hpp"
+#include "support/transports.hpp"
 
 #include <algorithm>
 #include <clocale>
@@ -24,6 +25,7 @@ namespace {
 
 using namespace spc;
 using test::read_fixture;
+using test::RecordingTransport;
 
 /// setlocale is process-global, so restore it on every exit path.
 class ScopedLocale {
@@ -50,16 +52,6 @@ private:
 	int category_;
 	std::string saved_;
 	bool applied_{false};
-};
-
-class RecordingTransport final : public HttpTransport {
-public:
-	mutable std::vector<std::string> requests;
-
-	[[nodiscard]] Result<HttpResponse> get(std::string_view path) const override {
-		requests.emplace_back(path);
-		return HttpResponse{200, R"({"features":[]})", {}};
-	}
 };
 
 TEST(LocaleIndependence, NumericStringsParseLikeFromCharsInEveryLocale) {
@@ -164,6 +156,7 @@ TEST(LocaleIndependence, QueryValuesArePercentEncodedUnderAUtf8Locale) {
 		GTEST_SKIP() << "de_DE.UTF-8 is not installed on this host";
 	}
 	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	transport->responses = {{200, R"({"features":[]})", {}}};
 	const ArchiveClient client{transport};
 
 	ASSERT_TRUE(client.storm_reports("2026-05-19T12:00Z", "2026-05-20T12:00Z", "\xC3\xA4"));

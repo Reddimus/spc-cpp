@@ -9,6 +9,9 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -82,14 +85,6 @@ TEST(Retry, RateLimitAndServerPoliciesAreIndependent) {
 	EXPECT_FALSE(should_retry(HttpResponse{500, "", {}}, policy));
 }
 
-TEST(Retry, RetryAfterRejectsPartialNumbers) {
-	for (const std::string_view value : {"30seconds", "30.5", "1e2", "30 5", "+30", "-1"}) {
-		EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", std::string{value}}}}),
-				  std::chrono::milliseconds{0})
-			<< value;
-	}
-}
-
 TEST(Retry, MaxAttemptsAtTheTopOfTheRangeTerminates) {
 	// 255 attempts must end, not wrap the counter.
 	RetryPolicy policy;
@@ -132,47 +127,46 @@ TEST(Retry, HonoursRetryAfterInsteadOfTheComputedBackoff) {
 	EXPECT_GE(waited.count(), 100);
 }
 
-TEST(Retry, RetryAfterToleratesSurroundingWhitespace) {
-	const HttpResponse response{429, "", {{"retry-after", " \t30 "}}};
-
-	EXPECT_EQ(retry_after(response), std::chrono::seconds{30});
-}
-
-TEST(Retry, RetryAfterToleratesTrailingLineEndings) {
-	for (const std::string_view value : {"30\r", "30\n", "30\r\n", " \t30 \r\n", "\r\n30\r\n"}) {
-		EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", std::string{value}}}}),
-				  std::chrono::seconds{30})
-			<< value;
+TEST(Retry, RetryAfterReadsWholeSecondsUpToAYear) {
+	// A custom transport may leave whitespace or a line ending around the
+	// value. Anything else that is not a positive whole number asks for no
+	// wait, and a huge one, even past int64, asks for the longest.
+	constexpr std::chrono::milliseconds kNone{0};
+	constexpr std::chrono::milliseconds kYear = std::chrono::hours{24 * 365};
+	constexpr std::chrono::milliseconds k30s = std::chrono::seconds{30};
+	const std::vector<std::pair<std::string_view, std::chrono::milliseconds>> cases = {
+		{" \t30 ", k30s},
+		{"30\r", k30s},
+		{"30\n", k30s},
+		{"30\r\n", k30s},
+		{" \t30 \r\n", k30s},
+		{"\r\n30\r\n", k30s},
+		{"99999999999999999", kYear},
+		{"9223372036854775807", kYear},
+		{"99999999999999999999", kYear},
+		{"99999999999999999999\r\n", kYear},
+		{"30seconds", kNone},
+		{"30.5", kNone},
+		{"1e2", kNone},
+		{"30 5", kNone},
+		{"+30", kNone},
+		{"-1", kNone},
+		{"-1\r\n", kNone},
+		{"-99999999999999999999", kNone},
+		{"\r\n", kNone},
+		{"\r", kNone},
+		{"\n", kNone},
+		{" \r\n", kNone},
+		{"30\r\n60", kNone},
+		{"30\n5", kNone},
+		{"30\r5", kNone},
+	};
+	for (const auto& [value, expected] : cases) {
+		for (const char* name : {"Retry-After", "retry-after"}) {
+			EXPECT_EQ(retry_after(HttpResponse{429, "", {{name, std::string{value}}}}), expected)
+				<< name << ": " << value;
+		}
 	}
-
-	EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", "99999999999999999999\r\n"}}}),
-			  std::chrono::hours{24 * 365});
-
-	for (const std::string_view value :
-		 {"\r\n", "\r", "\n", " \r\n", "30\r\n60", "30\n5", "30\r5", "-1\r\n"}) {
-		EXPECT_EQ(retry_after(HttpResponse{429, "", {{"Retry-After", std::string{value}}}}),
-				  std::chrono::milliseconds{0})
-			<< value;
-	}
-}
-
-TEST(Retry, AHugeRetryAfterIsCappedInsteadOfOverflowing) {
-	const HttpResponse response{429, "", {{"Retry-After", "99999999999999999"}}};
-
-	const std::chrono::milliseconds delay = retry_after(response);
-
-	EXPECT_GT(delay.count(), 0);
-	EXPECT_LE(delay, std::chrono::hours{24 * 365});
-}
-
-TEST(Retry, ARetryAfterBeyondInt64IsCappedLikeAnyHugeValue) {
-	const HttpResponse fits{429, "", {{"Retry-After", "9223372036854775807"}}};
-	const HttpResponse too_big{429, "", {{"Retry-After", "99999999999999999999"}}};
-	const HttpResponse negative{429, "", {{"Retry-After", "-99999999999999999999"}}};
-
-	EXPECT_EQ(retry_after(too_big), retry_after(fits));
-	EXPECT_EQ(retry_after(fits), std::chrono::hours{24 * 365});
-	EXPECT_EQ(retry_after(negative).count(), 0);
 }
 
 TEST(Retry, IgnoresAnUnparseableRetryAfterAndFallsBackToTheBackoff) {
@@ -212,34 +206,24 @@ TEST(Retry, InvalidAndExtremePoliciesRemainBounded) {
 	EXPECT_EQ(spc::calculate_retry_delay(255, policy), policy.max_delay);
 }
 
-TEST(Retry, CappedBackoffStillHasJitter) {
-	spc::RetryPolicy policy;
-	policy.initial_delay = std::chrono::milliseconds{200};
-	policy.max_delay = std::chrono::milliseconds{1000};
-	policy.jitter_factor = 0.25;
-	bool saw_shorter = false;
-	for (int sample = 0; sample < 100; ++sample) {
-		const std::chrono::milliseconds delay = spc::calculate_retry_delay(10, policy);
-		EXPECT_GE(delay.count(), 750);
-		EXPECT_LE(delay, policy.max_delay);
-		saw_shorter = saw_shorter || delay < policy.max_delay;
+TEST(Retry, ACappedDelayStillHasJitter) {
+	// Capped by backoff on a later attempt, or by an initial delay over the cap.
+	for (const auto& [initial_delay, attempt] :
+		 {std::pair{std::chrono::milliseconds{200}, std::uint8_t{10}},
+		  std::pair{std::chrono::milliseconds{5000}, std::uint8_t{1}}}) {
+		spc::RetryPolicy policy;
+		policy.initial_delay = initial_delay;
+		policy.max_delay = std::chrono::milliseconds{1000};
+		policy.jitter_factor = 0.25;
+		bool saw_shorter = false;
+		for (int sample = 0; sample < 100; ++sample) {
+			const std::chrono::milliseconds delay = spc::calculate_retry_delay(attempt, policy);
+			EXPECT_GE(delay.count(), 750);
+			EXPECT_LE(delay, policy.max_delay);
+			saw_shorter = saw_shorter || delay < policy.max_delay;
+		}
+		EXPECT_TRUE(saw_shorter) << "attempt " << int{attempt};
 	}
-	EXPECT_TRUE(saw_shorter);
-}
-
-TEST(Retry, CappedInitialDelayStillHasJitterOnFirstAttempt) {
-	spc::RetryPolicy policy;
-	policy.initial_delay = std::chrono::milliseconds{5000};
-	policy.max_delay = std::chrono::milliseconds{1000};
-	policy.jitter_factor = 0.25;
-	bool saw_shorter = false;
-	for (int sample = 0; sample < 100; ++sample) {
-		const std::chrono::milliseconds delay = spc::calculate_retry_delay(1, policy);
-		EXPECT_GE(delay.count(), 750);
-		EXPECT_LE(delay, policy.max_delay);
-		saw_shorter = saw_shorter || delay < policy.max_delay;
-	}
-	EXPECT_TRUE(saw_shorter);
 }
 
 } // namespace

@@ -1,6 +1,6 @@
 /// @file test_arcgis.cpp
-/// @brief Esri-vs-GeoJSON parity over the captured fixtures, and the product
-/// parsers.
+/// @brief Esri rings and their projection, Esri-vs-GeoJSON parity over the
+/// captured fixtures, and the product parsers' field handling.
 ///
 /// ArcGIS serves the same layer as Esri rings (f=json) and GeoJSON
 /// (f=geojson). `parse_esri_rings` must describe the same areas as
@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -73,101 +74,12 @@ double dist_to_boundary(double px, double py, const std::vector<Polygon>& rings)
 	return best;
 }
 
-// ArcGIS quantizes the two formats separately, so their vertices differ by up
-// to ~1.3 m and exact ring equality is impossible. Membership is what callers
+// Grid-probe membership agreement between two ring sets. ArcGIS quantizes the
+// two formats separately, so their vertices differ by up to ~1.3 m and exact
+// ring equality is impossible. Membership is what callers
 // rely on: every grid point more than ~5 m from either boundary must
 // classify the same way. A dropped band, a kept hole, or a wrong winding
 // flips whole regions and fails this.
-TEST(ArcGISParity, EsriRingsMatchGeoJsonForDay1Categorical) {
-	const CategoricalOutlookPayload gj =
-		parse_categorical(read_fixture("arcgis_day1_categorical.geojson"), 1);
-	ASSERT_GT(gj.features.size(), 0u);
-
-	const glz::expected<Json, std::string> root =
-		detail::parse_root(read_fixture("arcgis_day1_categorical.esri.json"));
-	ASSERT_TRUE(root.has_value());
-	const Json* feats = detail::lookup(*root, "features");
-	ASSERT_NE(feats, nullptr);
-	ASSERT_TRUE(feats->is_array());
-
-	// ~5 m skip band (deg). Well above the ~1.3 m format quantization, far
-	// below any SPC outlook feature size.
-	constexpr double kSkip = 5.0e-5;
-
-	std::size_t esri_bands = 0;
-	std::size_t probe_agree = 0;
-	std::size_t probe_compared = 0;
-	for (const glz::generic& feat : feats->get_array()) {
-		const Json* attrs = detail::lookup(feat, "attributes");
-		const Json* geom = detail::lookup(feat, "geometry");
-		if (attrs == nullptr || geom == nullptr) {
-			continue;
-		}
-		const std::string label = detail::json_string(*attrs, "label");
-		if (severity_from_label(label) == 0) {
-			continue;
-		}
-		const std::vector<Polygon> esri_rings = detail::parse_esri_rings(*geom);
-		ASSERT_FALSE(esri_rings.empty()) << "Esri band " << label << " parsed no rings";
-		++esri_bands;
-
-		const OutlookFeature* g = nullptr;
-		for (const OutlookFeature& f : gj.features) {
-			if (f.label == label) {
-				g = &f;
-				break;
-			}
-		}
-		ASSERT_NE(g, nullptr) << "GeoJSON parse missing band " << label;
-
-		// Bounding box of the GeoJSON band, padded.
-		double minx = 1e18;
-		double miny = 1e18;
-		double maxx = -1e18;
-		double maxy = -1e18;
-		for (const Polygon& r : g->rings) {
-			for (const LonLat& p : r) {
-				minx = std::min(minx, p.lon);
-				maxx = std::max(maxx, p.lon);
-				miny = std::min(miny, p.lat);
-				maxy = std::max(maxy, p.lat);
-			}
-		}
-		const double pad = 0.5;
-		minx -= pad;
-		maxx += pad;
-		miny -= pad;
-		maxy += pad;
-
-		// 60x60 grid over the band's bbox.
-		constexpr int kN = 60;
-		for (int ix = 0; ix <= kN; ++ix) {
-			for (int iy = 0; iy <= kN; ++iy) {
-				const double px = minx + (maxx - minx) * (static_cast<double>(ix) / kN);
-				const double py = miny + (maxy - miny) * (static_cast<double>(iy) / kN);
-				// Skip the fuzzy ~1 m boundary band of EITHER encoding.
-				if (dist_to_boundary(px, py, g->rings) < kSkip ||
-					dist_to_boundary(px, py, esri_rings) < kSkip) {
-					continue;
-				}
-				++probe_compared;
-				if (inside_any(px, py, g->rings) == inside_any(px, py, esri_rings)) {
-					++probe_agree;
-				}
-			}
-		}
-	}
-	EXPECT_GT(esri_bands, 0u);
-	EXPECT_EQ(esri_bands, gj.features.size())
-		<< "different severity-band count between Esri and GeoJSON";
-	EXPECT_GT(probe_compared, 100u) << "too few clear-of-boundary probes to be meaningful";
-	EXPECT_EQ(probe_agree, probe_compared)
-		<< "Esri vs GeoJSON disagreed on " << (probe_compared - probe_agree) << "/"
-		<< probe_compared << " probes clear of the boundary";
-}
-
-// Grid-probe membership agreement between two ring sets, on the same terms as
-// the day 1 categorical test above.
 struct MembershipProbe {
 	std::size_t compared = 0;
 	std::size_t agreed = 0;
@@ -175,8 +87,10 @@ struct MembershipProbe {
 
 void probe_membership(const std::vector<Polygon>& reference, const std::vector<Polygon>& candidate,
 					  MembershipProbe& probe) {
+	// ~5 m (deg): well above the ~1.3 m format quantization, far below any
+	// SPC outlook feature size.
 	constexpr double kSkip = 5.0e-5;
-	constexpr int kN = 40;
+	constexpr int kN = 60;
 
 	double minx = 1e18;
 	double miny = 1e18;
@@ -271,106 +185,28 @@ TEST(ArcGISParity, EveryCapturedEsriFixtureMatchesItsGeoJsonTwin) {
 	}
 }
 
-TEST(Models, Day48ParsesStaticGeoJson) {
-	const Day48OutlookPayload p = parse_day4_8(read_fixture("day4prob.nolyr.geojson"), 4);
-	EXPECT_EQ(p.day, 4);
-	ASSERT_GT(p.features.size(), 0u);
-	for (const Day48Feature& f : p.features) {
-		EXPECT_FALSE(f.label.empty());
-		EXPECT_GT(f.probability, 0.0);
-		EXPECT_LE(f.probability, 1.0);
-		EXPECT_FALSE(f.rings.empty());
-	}
-}
-
-TEST(Models, Day48ParsesNonemptySyntheticArcGisResponse) {
-	const Day48OutlookPayload payload =
-		parse_day4_8(read_fixture("arcgis_day4_8_nonempty.synthetic.json"), 4);
-	ASSERT_EQ(payload.features.size(), 1u);
-	EXPECT_EQ(payload.features[0].day, 4);
-	EXPECT_DOUBLE_EQ(payload.features[0].probability, 0.15);
-	EXPECT_FALSE(payload.features[0].rings.empty());
-}
-
-TEST(Models, ConditionalIntensityCigMapper) {
-	EXPECT_EQ(cig_severity_from_label("CIG1"), 1);
-	EXPECT_EQ(cig_severity_from_label("CIG2"), 2);
-	EXPECT_EQ(cig_severity_from_label("CIG3"), 3);
-	EXPECT_EQ(cig_severity_from_label("SLGT"), 0); // NOT the categorical scale
-	const ConditionalIntensityPayload p = parse_conditional_intensity(
-		read_fixture("arcgis_day1_torn_conditional_intensity.esri.json"), 1, "tornado");
-	ASSERT_GT(p.features.size(), 0u);
-	EXPECT_EQ(p.features[0].label, "CIG1");
-	EXPECT_EQ(p.features[0].cig_level, 1);
-	EXPECT_FALSE(p.features[0].rings.empty());
-}
-
-TEST(Models, FireWeatherOwnSeverityMapper) {
-	EXPECT_EQ(fire_severity_from_label("ELEV"), 1);
-	EXPECT_EQ(fire_severity_from_label("CRIT"), 2);
-	EXPECT_EQ(fire_severity_from_label("EXTM"), 3);
-	EXPECT_EQ(fire_severity_from_label("SLGT"), 0); // not categorical
-	const FireWeatherPayload p = parse_fire_weather(
-		read_fixture("arcgis_day1_fire_weather.esri.json"), 1, FireWeatherLayer::Outlook);
-	EXPECT_EQ(p.day, 1);
-	ASSERT_EQ(p.features.size(), 3u);
-	EXPECT_EQ(p.features[0].label, "ELEV");
-	EXPECT_EQ(p.features[0].severity, 1);
-	EXPECT_EQ(p.features[1].label, "CRIT");
-	EXPECT_EQ(p.features[1].severity, 2);
-	EXPECT_EQ(p.features[2].label, "EXTM");
-	EXPECT_EQ(p.features[2].severity, 3);
-	for (const FireWeatherFeature& f : p.features) {
-		EXPECT_FALSE(f.rings.empty());
-	}
-}
-
 TEST(Models, FireWeatherLayerIsTheOnlyThingThatDisambiguatesDayOneAndTwoDn) {
 	// Days 1 and 2 carry only dn (5/8/10), which both layers use with
-	// different meanings, so the caller has to name the layer.
-	for (const std::string& name : {std::string{"arcgis_day1_fire_weather.esri.json"},
-									std::string{"arcgis_day2_fire_weather.esri.json"}}) {
-		const std::string body = read_fixture(name);
-		EXPECT_EQ(body.find("LABEL"), std::string::npos) << name;
-		EXPECT_EQ(body.find("\"label\""), std::string::npos) << name;
+	// different meanings, so the caller has to name the layer. The golden
+	// files hold the outlook layer's ELEV, CRIT, and EXTM.
+	for (const std::int32_t day : {1, 2}) {
+		const std::string body =
+			read_fixture(std::format("arcgis_day{}_fire_weather.esri.json", day));
+		EXPECT_EQ(body.find("LABEL"), std::string::npos) << day;
+		EXPECT_EQ(body.find("\"label\""), std::string::npos) << day;
 
-		const std::int32_t day = name.find("day1") != std::string::npos ? 1 : 2;
-		const FireWeatherPayload outlook = parse_fire_weather(body, day, FireWeatherLayer::Outlook);
 		const FireWeatherPayload dry =
 			parse_fire_weather(body, day, FireWeatherLayer::DryThunderstorm);
 
-		ASSERT_EQ(outlook.features.size(), 3u) << name;
 		// dn 10 has no dry-thunderstorm band, so that polygon is skipped.
-		ASSERT_EQ(dry.features.size(), 2u) << name;
-		EXPECT_EQ(outlook.features[0].label, "ELEV") << name;
-		EXPECT_EQ(outlook.features[1].label, "CRIT") << name;
-		EXPECT_EQ(outlook.features[2].label, "EXTM") << name;
-		EXPECT_EQ(dry.features[0].label, "IDRT") << name;
-		EXPECT_EQ(dry.features[1].label, "SDRT") << name;
+		ASSERT_EQ(dry.features.size(), 2u) << day;
+		EXPECT_EQ(dry.features[0].label, "IDRT") << day;
+		EXPECT_EQ(dry.features[1].label, "SDRT") << day;
 		for (const FireWeatherFeature& f : dry.features) {
-			EXPECT_EQ(f.layer, FireWeatherLayer::DryThunderstorm) << name;
-			EXPECT_EQ(f.severity, 0) << name;
-			EXPECT_NE(f.label, "ELEV") << name;
-			EXPECT_NE(f.label, "CRIT") << name;
-			EXPECT_NE(f.label, "EXTM") << name;
+			EXPECT_EQ(f.layer, FireWeatherLayer::DryThunderstorm) << day;
+			EXPECT_EQ(f.severity, 0) << day;
 		}
 	}
-}
-
-TEST(Models, FireWeatherDryThunderstormCodesUseTheirOwnLabels) {
-	const std::string body = R"({"features":[
-		{"attributes":{"dn":5},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}},
-		{"attributes":{"dn":8},"geometry":{"rings":[[[2,1],[3,1],[3,0],[2,0],[2,1]]]}}
-	]})";
-	const FireWeatherPayload payload =
-		parse_fire_weather(body, 1, FireWeatherLayer::DryThunderstorm);
-	ASSERT_EQ(payload.features.size(), 2u);
-	EXPECT_EQ(payload.features[0].label, "IDRT");
-	EXPECT_EQ(payload.features[0].layer, FireWeatherLayer::DryThunderstorm);
-	EXPECT_EQ(payload.features[0].severity, 0);
-	EXPECT_EQ(payload.features[1].label, "SDRT");
-	EXPECT_EQ(payload.features[1].layer, FireWeatherLayer::DryThunderstorm);
-	EXPECT_EQ(payload.features[1].severity, 0);
 }
 
 TEST(Models, FireWeatherOmitsNoRiskSentinelPolygons) {
@@ -418,15 +254,6 @@ TEST(Models, ExtendedFireWeatherNormalizesPublishedProbabilities) {
 	EXPECT_EQ(payload.features[1].severity, 0);
 }
 
-TEST(Models, MesoscaleRawTextOnly) {
-	const MesoscalePayload p =
-		parse_mesoscale_discussions(read_fixture("arcgis_mesoscale_discussion.esri.json"));
-	ASSERT_GT(p.discussions.size(), 0u);
-	EXPECT_FALSE(p.discussions[0].name.empty());
-	EXPECT_NE(p.discussions[0].url.find("spc.noaa.gov"), std::string::npos);
-	EXPECT_FALSE(p.discussions[0].rings.empty());
-}
-
 TEST(Models, MesoscaleSkipsTheNoAreaPlaceholder) {
 	// Captured live with no active discussion: one "NoArea" feature with a
 	// tiny ring and null links.
@@ -438,50 +265,28 @@ TEST(Models, MesoscaleSkipsTheNoAreaPlaceholder) {
 	EXPECT_TRUE(p.discussions.empty());
 }
 
-TEST(Models, WatchParsesIemGeoJson) {
-	const WatchPayload p = parse_watches(read_fixture("iem_spc_watch.json"));
-	ASSERT_GT(p.watches.size(), 0u);
-	EXPECT_EQ(p.watches[0].type, "TOR");
-	EXPECT_EQ(p.watches[0].number, 139);
-	EXPECT_EQ(p.watches[0].year, 2024);
-	EXPECT_EQ(p.watches[0].issued_at, "2024-04-26T15:10:00Z");
-	EXPECT_GT(p.watches[0].max_hail_size, 0.0);
-	EXPECT_FALSE(p.watches[0].rings.empty());
-}
-
-TEST(Models, WatchReadsEsriAttributesLikeGeoJsonProperties) {
-	// Every other feature parser accepts Esri `attributes` as well as GeoJSON
-	// `properties`; watches must too, with either geometry shape.
-	const char* const rings =
-		R"("geometry":{"rings":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]],"spatialReference":{"wkid":4326}})";
-	const char* const multipolygon =
-		R"("geometry":{"type":"MultiPolygon","coordinates":[[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]]]})";
-	for (const char* key : {"properties", "attributes"}) {
-		for (const char* geometry : {rings, multipolygon}) {
-			const std::string body = std::string{R"({"features":[{")"} + key +
-									 R"(":{"type":"TOR","number":139,"year":2024,"sel":"SEL9"},)" +
-									 geometry + "}]}";
-			const WatchPayload p = parse_watches(body);
-			ASSERT_EQ(p.watches.size(), 1u) << key << " " << geometry;
-			EXPECT_EQ(p.watches[0].number, 139) << key;
-			EXPECT_EQ(p.watches[0].sel, "SEL9") << key;
-			EXPECT_EQ(p.watches[0].rings.size(), 1u) << key << " " << geometry;
-		}
-	}
-}
-
-TEST(Models, ArcGisParsersReadEitherFeatureShape) {
-	// Their headers promise Esri or GeoJSON; only the Esri form was exercised.
+TEST(Models, FeatureParsersReadEsriOrGeoJsonFeatures) {
+	// Fields under Esri `attributes` or GeoJSON `properties`, with Esri rings,
+	// a Polygon, or a MultiPolygon.
 	const char* const rings =
 		R"("geometry":{"rings":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]],"spatialReference":{"wkid":4326}})";
 	const char* const polygon =
 		R"("geometry":{"type":"Polygon","coordinates":[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]]})";
+	const char* const multipolygon =
+		R"("geometry":{"type":"MultiPolygon","coordinates":[[[[-98.27,32.02],[-94.29,34.12],[-94.29,32.38],[-98.27,30.28],[-98.27,32.02]]]]})";
 	for (const char* key : {"properties", "attributes"}) {
-		for (const char* geometry : {rings, polygon}) {
+		for (const char* geometry : {rings, polygon, multipolygon}) {
 			const auto body = [&](std::string_view fields) {
 				return std::string{R"({"features":[{")"} + key + R"(":)" + std::string{fields} +
 					   "," + geometry + "}]}";
 			};
+			const WatchPayload watches =
+				parse_watches(body(R"({"type":"TOR","number":139,"year":2024,"sel":"SEL9"})"));
+			ASSERT_EQ(watches.watches.size(), 1u) << key << " " << geometry;
+			EXPECT_EQ(watches.watches[0].number, 139) << key;
+			EXPECT_EQ(watches.watches[0].sel, "SEL9") << key;
+			EXPECT_EQ(watches.watches[0].rings.size(), 1u) << key << " " << geometry;
+
 			const ConditionalIntensityPayload ci =
 				parse_conditional_intensity(body(R"({"LABEL":"CIG2"})"), 1, "tornado");
 			ASSERT_EQ(ci.features.size(), 1u) << key << " " << geometry;
@@ -614,31 +419,6 @@ TEST(Models, AreasDroppedForTheirFieldsAreNotParsed) {
 		1u);
 }
 
-TEST(Models, EmptyGeometrySpatialReferenceDefersToTheCollection) {
-	// `{}` names no reference, so the collection's Web Mercator applies: 100 km
-	// east is about 0.898 degrees, not 100,000.
-	for (const char* local : {"{}", R"({"wkid":null})", "null"}) {
-		const std::string body = std::format(
-			R"({{"spatialReference":{{"wkid":3857}},"features":[{{"attributes":{{"dn":15}},"geometry":{{"spatialReference":{},"rings":[[[0,100000],[100000,100000],[100000,0],[0,0],[0,100000]]]}}}}]}})",
-			local);
-		const Day48OutlookPayload p = parse_day4_8(body, 4);
-		ASSERT_EQ(p.features.size(), 1u) << local;
-		EXPECT_NEAR(p.features[0].rings[0][1].lon, 0.8983152841195214, 1e-9) << local;
-	}
-	// A collection's `{}` likewise names nothing, like no reference at all.
-	const Day48OutlookPayload unreferenced = parse_day4_8(
-		R"({"spatialReference":{},"features":[{"attributes":{"dn":15},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}]})",
-		4);
-	ASSERT_EQ(unreferenced.features.size(), 1u);
-	EXPECT_EQ(unreferenced.features[0].rings[0][1].lon, 1.0);
-	// One that names something we can't read still fails.
-	EXPECT_THROW(
-		(void)parse_day4_8(
-			R"({"spatialReference":{"wkid":4326},"features":[{"attributes":{"dn":15},"geometry":{"spatialReference":{"wkt":"PROJCS[]"},"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}}]})",
-			4),
-		std::runtime_error);
-}
-
 TEST(Models, StaticProbabilityFilesSkipConditionalIntensityAreas) {
 	// SPC's static tornado file also carries a CIG1 area (DN 2). Its DN is a
 	// band code, not a 2% probability.
@@ -671,21 +451,6 @@ TEST(Models, UpperCaseDnNamesABandThatHasNoLabel) {
 	EXPECT_EQ(fire.features[0].label, "CRIT");
 }
 
-TEST(Models, StormReportPropertyCoordinatesNeedBothHalves) {
-	// Half a pair is not a location; (lon, 0) would be a made-up point.
-	const StormReportPayload half =
-		parse_storm_reports(R"({"features":[{"properties":{"lon":-97.5},"geometry":null}]})");
-	ASSERT_EQ(half.reports.size(), 1u);
-	EXPECT_EQ(half.reports[0].location.lon, 0.0);
-	EXPECT_EQ(half.reports[0].location.lat, 0.0);
-
-	const StormReportPayload both = parse_storm_reports(
-		R"({"features":[{"properties":{"lon":-97.5,"lat":"35.25"},"geometry":null}]})");
-	ASSERT_EQ(both.reports.size(), 1u);
-	EXPECT_EQ(both.reports[0].location.lon, -97.5);
-	EXPECT_EQ(both.reports[0].location.lat, 35.25);
-}
-
 TEST(Models, WatchNumbersThatAreNotFiniteIntegersBecomeZero) {
 	// A plain cast of inf or 1e300 to int32 is undefined behavior.
 	const WatchPayload p = parse_watches(R"({"features":[
@@ -699,31 +464,22 @@ TEST(Models, WatchNumbersThatAreNotFiniteIntegersBecomeZero) {
 	}
 }
 
-TEST(Models, StormReportsReserveOnlyForReports) {
+TEST(Models, StormReportsReserveOnceAndOnlyForReports) {
+	const StormReportPayload captured = parse_storm_reports(read_fixture("iem_storm_reports.json"));
+	ASSERT_GT(captured.reports.size(), 0u);
+	std::vector<StormReport> sized_once;
+	sized_once.reserve(captured.reports.size());
+	EXPECT_EQ(captured.reports.capacity(), sized_once.capacity());
+
 	// Values that aren't features become no reports, so they reserve nothing.
 	std::string body = R"({"type":"FeatureCollection","features":[)";
 	for (int i = 0; i < 10000; ++i) {
 		body += i == 0 ? "0" : ",0";
 	}
 	body += "]}";
-	const StormReportPayload p = parse_storm_reports(body);
-	EXPECT_TRUE(p.reports.empty());
-	EXPECT_EQ(p.reports.capacity(), std::vector<StormReport>{}.capacity());
-}
-
-TEST(Models, StormReportsParseIemLsr) {
-	const StormReportPayload p = parse_storm_reports(read_fixture("iem_storm_reports.json"));
-	ASSERT_GT(p.reports.size(), 0u);
-	std::vector<StormReport> sized_once;
-	sized_once.reserve(p.reports.size());
-	EXPECT_EQ(p.reports.capacity(), sized_once.capacity()); // one reservation, no growth
-	for (std::size_t i = 0; i < 5 && i < p.reports.size(); ++i) {
-		const StormReport& sr = p.reports[i];
-		EXPECT_FALSE(sr.type_text.empty());
-		EXPECT_NE(sr.location.lon, 0.0);
-		EXPECT_NE(sr.location.lat, 0.0);
-		EXPECT_EQ(sr.wfo.size(), 3u);
-	}
+	const StormReportPayload none = parse_storm_reports(body);
+	EXPECT_TRUE(none.reports.empty());
+	EXPECT_EQ(none.reports.capacity(), std::vector<StormReport>{}.capacity());
 }
 
 TEST(JsonHelpers, ToInt32RejectsValuesACastCouldNotRepresent) {
@@ -753,96 +509,85 @@ TEST(Models, EsriWebMercatorFireWeatherUsesGeographicCoordinates) {
 	const LonLat first = payload.features.front().rings.front().front();
 	EXPECT_NEAR(first.lon, -111.28000000022023, 1e-8);
 	EXPECT_NEAR(first.lat, 34.380000000120639, 1e-8);
-	for (const FireWeatherFeature& feature : payload.features) {
-		for (const Polygon& ring : feature.rings) {
-			for (const LonLat point : ring) {
-				EXPECT_LE(std::abs(point.lon), 180.0);
-				EXPECT_LE(std::abs(point.lat), 90.0);
-			}
+}
+
+TEST(EsriRings, SpatialReferencesReadAsDegreesOrWebMercatorOrFail) {
+	// A geometry's own reference overrides the collection's unless it names
+	// nothing ({} or only nulls), latestWkid overrides wkid, and either may be
+	// a numeric string like every other number SPC and NOAA publish (#83).
+	// Anything else fails rather than reading metres as degrees.
+	enum class Reads { Degrees, Mercator, Fails };
+	struct Case {
+		const char* own;		///< the geometry's spatialReference, if any
+		const char* collection; ///< the payload's, if any
+		Reads reads;
+	};
+	const std::vector<Case> cases = {
+		{nullptr, nullptr, Reads::Degrees},
+		{nullptr, "{}", Reads::Degrees},
+		{nullptr, R"({"wkid":4326})", Reads::Degrees},
+		{nullptr, R"({"wkid":4269})", Reads::Degrees},
+		{nullptr, R"({"wkid":3857})", Reads::Mercator},
+		{nullptr, R"({"wkid":102100})", Reads::Mercator},
+		{nullptr, R"({"wkid":102113})", Reads::Mercator},
+		{nullptr, R"({"wkid":32612})", Reads::Fails},
+		{nullptr, R"({"wkid":"4326"})", Reads::Degrees},
+		{nullptr, R"({"wkid":"3857"})", Reads::Mercator},
+		{nullptr, R"({"wkid":"9999"})", Reads::Fails},
+		{nullptr, R"({"wkid":"4326x"})", Reads::Fails},
+		{nullptr, R"({"latestWkid":"4269","wkid":3857})", Reads::Degrees},
+		{nullptr, R"({"latestWkid":"102100","wkid":4326})", Reads::Mercator},
+		{nullptr, R"({"wkid":4326,"latestWkid":null})", Reads::Degrees},
+		{nullptr, R"({"wkid":4326,"latestWkid":"4326"})", Reads::Degrees},
+		{R"({"wkid":32612,"latestWkid":4326})", R"({"wkid":3857})", Reads::Degrees},
+		{"{}", R"({"wkid":3857})", Reads::Mercator},
+		{R"({"wkid":null})", R"({"wkid":3857})", Reads::Mercator},
+		{"null", R"({"wkid":3857})", Reads::Mercator},
+		{R"({"wkt":"PROJCS[]"})", R"({"wkid":4326})", Reads::Fails},
+	};
+	for (const Case& c : cases) {
+		const std::string own =
+			c.own == nullptr ? "" : std::format(R"("spatialReference":{},)", c.own);
+		const Json geometry = *detail::parse_root(
+			std::format(R"({{{}"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]}})", own));
+		std::optional<Json> collection;
+		if (c.collection != nullptr) {
+			collection = *detail::parse_root(c.collection);
+		}
+		const Json* reference = collection ? &*collection : nullptr;
+		const std::string name = std::format("own {}, collection {}", c.own ? c.own : "none",
+											 c.collection ? c.collection : "none");
+
+		if (c.reads == Reads::Fails) {
+			EXPECT_THROW((void)detail::parse_esri_rings(geometry, reference), std::runtime_error)
+				<< name;
+			continue;
+		}
+		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, reference);
+		ASSERT_EQ(rings.size(), 1u) << name;
+		if (c.reads == Reads::Degrees) {
+			EXPECT_EQ(rings[0][2].lon, 1.0) << name;
+			EXPECT_EQ(rings[0][2].lat, 1.0) << name;
+		} else {
+			EXPECT_NEAR(rings[0][2].lon, 0.000008983152841195214, 1e-12) << name;
+			EXPECT_NEAR(rings[0][2].lat, 0.000008983152841195177, 1e-12) << name;
 		}
 	}
 }
 
-TEST(Models, UnsupportedEsriSpatialReferencesFailInsteadOfReturningMetersAsDegrees) {
-	EXPECT_THROW(
-		(void)parse_fire_weather(
-			R"({"spatialReference":{"wkid":32612},"features":[{"attributes":{"dn":5},"geometry":{"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]}}]})",
-			1, FireWeatherLayer::Outlook),
-		std::runtime_error);
-}
-
-TEST(EsriRings, SpatialReferencesPreserveDegreesAndNormalizeMercatorAliases) {
-	const Json geometry = *detail::parse_root(R"({"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})");
-	for (const int wkid : {4326, 4269}) {
-		const Json reference = *detail::parse_root(std::format(R"({{"wkid":{}}})", wkid));
-		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
-		ASSERT_EQ(rings.size(), 1u);
-		EXPECT_EQ(rings[0][2].lon, 1.0);
-		EXPECT_EQ(rings[0][2].lat, 1.0);
+TEST(EsriRings, InvalidProjectedCoordinatesFailRatherThanWrapOrCollapse) {
+	// A longitude past the edge would wrap and a huge latitude would collapse
+	// to a pole. A hole is checked too, before the winding filter drops it.
+	for (const char* rings : {
+			 "[[[30000000,0],[30000000,1],[30000001,1],[30000001,0],[30000000,0]]]",
+			 "[[[0,-1e20],[0,-9.999999999e19],[1,-9.999999999e19],[1,-1e20],[0,-1e20]]]",
+			 "[[[0,1e20],[0,1.00000000001e20],[1,1.00000000001e20],[1,1e20],[0,1e20]]]",
+			 "[[[0,0],[0,1],[1,1],[30000000,100000000],[0,0]]]",
+		 }) {
+		const Json geometry = *detail::parse_root(
+			std::format(R"({{"spatialReference":{{"wkid":3857}},"rings":{}}})", rings));
+		EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error) << rings;
 	}
-	EXPECT_EQ(detail::parse_esri_rings(geometry)[0][2].lat, 1.0);
-	for (const int wkid : {3857, 102100, 102113}) {
-		const Json reference = *detail::parse_root(std::format(R"({{"wkid":{}}})", wkid));
-		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
-		ASSERT_EQ(rings.size(), 1u);
-		EXPECT_NEAR(rings[0][2].lon, 0.000008983152841195214, 1e-12);
-		EXPECT_NEAR(rings[0][2].lat, 0.000008983152841195177, 1e-12);
-	}
-}
-
-TEST(EsriRings, SpatialReferenceIdsMayBeNumericStrings) {
-	// Like every other numeric field SPC and NOAA publish (#83).
-	const Json geometry = *detail::parse_root(R"({"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})");
-	for (const char* degrees : {R"({"wkid":"4326"})", R"({"latestWkid":"4269","wkid":3857})"}) {
-		const Json reference = *detail::parse_root(degrees);
-		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
-		ASSERT_EQ(rings.size(), 1u) << degrees;
-		EXPECT_EQ(rings[0][2].lon, 1.0) << degrees;
-	}
-	for (const char* mercator : {R"({"wkid":"3857"})", R"({"latestWkid":"102100","wkid":4326})"}) {
-		const Json reference = *detail::parse_root(mercator);
-		const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
-		ASSERT_EQ(rings.size(), 1u) << mercator;
-		EXPECT_NEAR(rings[0][2].lon, 0.000008983152841195214, 1e-12) << mercator;
-	}
-	for (const char* unsupported : {R"({"wkid":"9999"})", R"({"wkid":"4326x"})"}) {
-		const Json reference = *detail::parse_root(unsupported);
-		EXPECT_THROW((void)detail::parse_esri_rings(geometry, &reference), std::runtime_error)
-			<< unsupported;
-	}
-}
-
-TEST(EsriRings, GeometryReferenceOverridesCollectionAndLatestWkidOverridesLegacy) {
-	const Json geometry = *detail::parse_root(
-		R"({"spatialReference":{"wkid":32612,"latestWkid":4326},"rings":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})");
-	const Json reference = *detail::parse_root(R"({"wkid":3857})");
-	const std::vector<Polygon> rings = detail::parse_esri_rings(geometry, &reference);
-	ASSERT_EQ(rings.size(), 1u);
-	EXPECT_EQ(rings[0][2].lon, 1.0);
-	EXPECT_EQ(rings[0][2].lat, 1.0);
-}
-
-TEST(EsriRings, InvalidProjectedLongitudeFailsRatherThanWrapping) {
-	const Json geometry = *detail::parse_root(
-		R"({"spatialReference":{"wkid":3857},"rings":[[[30000000,0],[30000000,1],[30000001,1],[30000001,0],[30000000,0]]]})");
-	EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error);
-}
-
-TEST(EsriRings, InvalidProjectedLatitudeFailsRatherThanCollapsingToAPole) {
-	for (const double latitude : {-1e20, 1e20}) {
-		const Json geometry = *detail::parse_root(std::format(
-			R"({{"spatialReference":{{"wkid":3857}},"rings":[[[0,{0}],[0,{1}],[1,{1}],[1,{0}],[0,{0}]]]}})",
-			latitude, latitude + 1e10));
-		EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error);
-	}
-}
-
-TEST(Models, InvalidProjectedHolesFailBeforeBeingDiscarded) {
-	EXPECT_THROW(
-		(void)parse_fire_weather(
-			R"({"spatialReference":{"wkid":3857},"features":[{"attributes":{"dn":5},"geometry":{"rings":[[[0,0],[0,1],[1,1],[30000000,100000000],[0,0]]]}}]})",
-			1, FireWeatherLayer::Outlook),
-		std::runtime_error);
 }
 
 TEST(EsriRings, AMalformedPointDropsItsRingForEverySupportedReference) {
@@ -947,28 +692,22 @@ TEST(EsriRings, ProjectedEdgesPreserveMembershipIncludingImplicitClosingEdge) {
 }
 
 TEST(EsriRings, ProjectedExpansionBudgetFailsInsteadOfReturningInaccurateEdges) {
-	std::string points;
+	// 300 long diagonal edges need more added points than one geometry may
+	// hold, whether in one ring or across 300.
+	std::string one_ring;
+	std::string many_rings;
 	for (int i = 0; i < 300; ++i) {
-		points += "[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],";
+		one_ring += "[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],";
+		many_rings += i == 0 ? "" : ",";
+		many_rings += "[[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],"
+					  "[-19000000,-19000000]]";
 	}
-	points += "[-19000000,-19000000]";
-	const Json geometry = *detail::parse_root(
-		std::format(R"({{"spatialReference":{{"wkid":3857}},"rings":[[{}]]}})", points));
-	EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error);
-}
-
-TEST(EsriRings, ProjectedExpansionBudgetAppliesAcrossAllRings) {
-	std::string rings;
-	for (int i = 0; i < 300; ++i) {
-		if (i != 0) {
-			rings += ',';
-		}
-		rings += "[[-19000000,-19000000],[-19000000,19000000],[19000000,19000000],[-19000000,-"
-				 "19000000]]";
+	one_ring += "[-19000000,-19000000]";
+	for (const std::string& rings : {"[[" + one_ring + "]]", "[" + many_rings + "]"}) {
+		const Json geometry = *detail::parse_root(
+			std::format(R"({{"spatialReference":{{"wkid":3857}},"rings":{}}})", rings));
+		EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error);
 	}
-	const Json geometry = *detail::parse_root(
-		std::format(R"({{"spatialReference":{{"wkid":3857}},"rings":[{}]}})", rings));
-	EXPECT_THROW((void)detail::parse_esri_rings(geometry), std::runtime_error);
 }
 
 std::string projected_feature_payload(std::size_t count) {
