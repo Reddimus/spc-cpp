@@ -268,9 +268,9 @@ bool has_case(std::string_view fixture) {
 							   [fixture](const GoldenCase& c) { return c.fixture == fixture; });
 }
 
-/// Regular files under `root`, named by their path relative to it, as
-/// tools/verify_fixture_checksums.py names them. Dotfiles such as a Finder
-/// .DS_Store and dot-directories are skipped.
+/// Regular files under `root`, named by their path relative to it. Like
+/// `make fixtures-check`, it skips dotfiles, such as a Finder .DS_Store, and
+/// dot-directories.
 std::vector<std::string> files_under(const std::filesystem::path& root) {
 	std::vector<std::string> names;
 	for (std::filesystem::recursive_directory_iterator it{root};

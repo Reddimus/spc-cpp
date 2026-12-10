@@ -13,18 +13,14 @@ the stripped source line.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
+import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
-import re
-
 
 CPP_SUFFIXES = {".cpp", ".hpp", ".cc", ".cxx", ".hh", ".hxx"}
-DEFAULT_ALLOWLIST = "tools/cpp_auto_allowlist.txt"
 WORD_AUTO = re.compile(r"\bauto\b")
-IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+is_name = re.compile(r"[A-Za-z_]\w*").fullmatch
 DECL_SPECIFIERS = {
     "const", "constexpr", "static", "volatile", "mutable",
     "constinit", "thread_local", "extern", "inline",
@@ -37,69 +33,16 @@ NOT_CONSTRAINTS = DECL_SPECIFIERS | {
 }
 CONDITION_KEYWORDS = {"for", "if", "switch", "while"}
 PAIRS = {"(": ")", "[": "]", "{": "}"}
-ITERATOR_MEMBERS = {
-    "begin", "end", "cbegin", "cend", "rbegin", "rend", "crbegin", "crend",
-    "find", "lower_bound", "upper_bound", "equal_range",
+CLOSERS = set(PAIRS.values())
+# Calls that yield an iterator: container members, then functions in std.
+ITERATOR_CALLS = {
+    *(f".{name}" for name in "begin end cbegin cend rbegin rend crbegin crend find lower_bound"
+      " upper_bound equal_range".split()),
+    *(f"std::{name}" for name in "begin end cbegin cend find lower_bound upper_bound"
+      " equal_range max_element min_element prev next".split()),
 }
-ITERATOR_FUNCTIONS = {  # in namespace std
-    "begin", "end", "cbegin", "cend", "find", "lower_bound", "upper_bound",
-    "equal_range", "max_element", "min_element", "prev", "next",
-}
-
-
-@dataclass(frozen=True)
-class AllowRule:
-    relative_path: str
-    snippet: str
-
-
-@dataclass(frozen=True)
-class Violation:
-    relative_path: str
-    line_number: int
-    line: str
-
-
-def tracked_cpp_files(repo_root: Path) -> list[Path]:
-    # Include untracked, non-ignored files so a new test file is audited
-    # locally before CI sees it.
-    proc = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        cwd=repo_root,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    files: list[Path] = []
-    for raw in sorted(set(proc.stdout.split("\0")) - {""}):
-        relative = Path(raw)
-        if relative.suffix not in CPP_SUFFIXES:
-            continue
-        if any(part == "build" or part.startswith("build-") or part == "_deps" for part in relative.parts[:-1]):
-            continue
-        if not (repo_root / relative).exists():  # deleted but not yet staged
-            continue
-        files.append(repo_root / relative)
-    return files
-
-
-def read_allowlist(path: Path) -> list[AllowRule]:
-    if not path.exists():
-        return []
-    rules: list[AllowRule] = []
-    for raw in path.read_text().splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        relative_path, sep, snippet = stripped.partition("|")
-        if not sep:
-            raise ValueError(f"invalid allowlist rule: {raw!r}")
-        rules.append(AllowRule(relative_path=relative_path.strip(), snippet=snippet.strip()))
-    return rules
-
-
-# Skip literals and comments before inspecting C++ delimiters. Keep numbers
-# together so digit separators cannot be mistaken for character literals.
+# Literals and comments come first so their contents are never read as code.
+# Numbers stay whole so digit separators are not taken for character literals.
 CPP_TOKEN = re.compile(
     r'(?P<skip>(?:u8|u|U|L)?R"(?P<raw>[^\s()\\]{0,16})\(.*?\)(?P=raw)"'
     r'|"(?:\\.|[^"\\\r\n])*"|\b\d[\w\'.]*|\'(?:\\.|[^\'\\\r\n])*\''
@@ -108,54 +51,29 @@ CPP_TOKEN = re.compile(
 )
 
 
-def group_end(tokens: list[str], start: int) -> int | None:
-    """Index of the bracket that closes tokens[start]."""
-    opener, closer = tokens[start], PAIRS[tokens[start]]
+def partner(tokens: list[str], index: int, other: str, step: int = 1) -> int | None:
+    """Index of the bracket `other` that pairs with tokens[index], searching by `step`."""
     depth = 0
-    for index in range(start, len(tokens)):
-        if tokens[index] == opener:
-            depth += 1
-        elif tokens[index] == closer:
-            depth -= 1
-            if depth == 0:
-                return index
+    for position in range(index, len(tokens) if step > 0 else -1, step):
+        depth += (tokens[position] == tokens[index]) - (tokens[position] == other)
+        if depth == 0:
+            return position
     return None
-
-
-def group_start(tokens: list[str], end: int, opener: str) -> int | None:
-    """Index of the `opener` that tokens[end] closes."""
-    closer = tokens[end]
-    depth = 0
-    for index in range(end, -1, -1):
-        if tokens[index] == closer:
-            depth += 1
-        elif tokens[index] == opener:
-            depth -= 1
-            if depth == 0:
-                return index
-    return None
-
-
-def code_tokens(source: str, start: int) -> Iterator[str]:
-    # Keep literals: find()'s arguments show whether it is a string search.
-    for token in CPP_TOKEN.finditer(source, start):
-        if not token[0].startswith(("//", "/*")):
-            yield token[0]
 
 
 def statement_tokens(source: str, start: int) -> list[str]:
-    """Tokens through the `;` or unmatched closer that ends the statement."""
+    """Code tokens through the `;` or unmatched closer that ends the statement.
+
+    Literals stay: find()'s arguments show whether it is a string search.
+    """
     tokens: list[str] = []
     depth = 0
-    for text in code_tokens(source, start):
-        tokens.append(text)
-        if text in PAIRS:
-            depth += 1
-        elif text in PAIRS.values():
-            depth -= 1
-            if depth < 0:
-                break
-        elif text == ";" and depth == 0:
+    for match in CPP_TOKEN.finditer(source, start):
+        if match[0].startswith(("//", "/*")):
+            continue
+        tokens.append(match[0])
+        depth += (match[0] in PAIRS) - (match[0] in CLOSERS)
+        if depth < 0 or (depth == 0 and match[0] == ";"):
             break
     return tokens
 
@@ -163,20 +81,11 @@ def statement_tokens(source: str, start: int) -> list[str]:
 def leading_expression(tokens: list[str]) -> list[str]:
     """Tokens before the first ungrouped `,` or `;`, or an unmatched closer."""
     depth = 0
-    for index, text in enumerate(tokens):
-        if text in PAIRS:
-            depth += 1
-        elif text in PAIRS.values():
-            if depth == 0:
-                return tokens[:index]
-            depth -= 1
-        elif text in {",", ";"} and depth == 0:
+    for index, token in enumerate(tokens):
+        if depth == 0 and (token in CLOSERS or token in {",", ";"}):
             return tokens[:index]
+        depth += (token in PAIRS) - (token in CLOSERS)
     return tokens
-
-
-def is_text_literal(token: str) -> bool:
-    return '"' in token or token.startswith("'")
 
 
 def iterator_call(tokens: list[str]) -> bool:
@@ -187,49 +96,38 @@ def iterator_call(tokens: list[str]) -> bool:
     from std::string's, so find() counts only with one argument and no string
     or character literal: string searches usually take a literal or a position.
     """
-    while tokens and tokens[0] == "(" and group_end(tokens, 0) == len(tokens) - 1:
+    while tokens[:1] == ["("] and partner(tokens, 0, ")") == len(tokens) - 1:
         tokens = tokens[1:-1]
-    if not tokens or not IDENTIFIER.fullmatch(tokens[0]):
+    if not tokens or not is_name(tokens[0]):
         return False
-    callee = [tokens[0]]
-    index = 1
-    while (
-        tokens[index:index + 2] == [":", ":"]
-        and index + 2 < len(tokens)
-        and IDENTIFIER.fullmatch(tokens[index + 2])
-    ):
-        callee.append(tokens[index + 2])
+    callee, index = tokens[0], 1
+    while tokens[index:index + 2] == [":", ":"] and index + 2 < len(tokens) and is_name(tokens[index + 2]):
+        callee += "::" + tokens[index + 2]
         index += 3
-    member = False
-    call: tuple[bool, list[str], list[str]] | None = None
+    call = None  # (callee, arguments) of the last call in the chain
     while index < len(tokens):
         if tokens[index] in {"(", "["}:
-            end = group_end(tokens, index)
+            end = partner(tokens, index, PAIRS[tokens[index]])
             if end is None:
                 return False
-            named_call = tokens[index] == "(" and callee
-            call = (member, callee, tokens[index + 1:end]) if named_call else None
-            callee = []
-            index = end + 1
+            call = (callee, tokens[index + 1:end]) if tokens[index] == "(" and callee else None
+            callee, index = "", end + 1
         elif tokens[index] == "." or tokens[index:index + 2] == ["-", ">"]:
             index += 1 if tokens[index] == "." else 2
-            if index == len(tokens) or not IDENTIFIER.fullmatch(tokens[index]):
+            if index == len(tokens) or not is_name(tokens[index]):
                 return False
-            member, callee, call = True, [tokens[index]], None
-            index += 1
+            callee, call, index = "." + tokens[index], None, index + 1
         else:
             return False
     if call is None:
         return False
-    member, callee, arguments = call
-    if not member:
-        return len(callee) == 2 and callee[0] == "std" and callee[1] in ITERATOR_FUNCTIONS
-    if callee != ["find"]:
-        return callee[0] in ITERATOR_MEMBERS
+    callee, arguments = call
+    if callee != ".find":
+        return callee in ITERATOR_CALLS
     return (
         bool(arguments)
         and leading_expression(arguments) == arguments
-        and not any(is_text_literal(token) for token in arguments)
+        and not any('"' in token or token.startswith("'") for token in arguments)
     )
 
 
@@ -243,32 +141,28 @@ def placeholder_context(tokens: list[str], start: int) -> str:
     index = start - 1
     # A type-constraint such as std::integral or std::convertible_to<int>.
     if index >= 1 and tokens[index] == ">" and tokens[index - 1] != "-":
-        opening = group_start(tokens, index, "<")
-        if (
-            opening is not None
-            and opening >= 1
-            and IDENTIFIER.fullmatch(tokens[opening - 1])
-            and tokens[opening - 1] not in NOT_CONSTRAINTS
-        ):
+        opening = partner(tokens, index, "<", -1)
+        if opening and is_name(tokens[opening - 1]) and tokens[opening - 1] not in NOT_CONSTRAINTS:
             index = opening - 1
-    if index >= 0 and IDENTIFIER.fullmatch(tokens[index]) and tokens[index] not in NOT_CONSTRAINTS:
+    if index >= 0 and is_name(tokens[index]) and tokens[index] not in NOT_CONSTRAINTS:
         index -= 1
         while index >= 1 and tokens[index] == tokens[index - 1] == ":":
             index -= 2
-            if index < 0 or not IDENTIFIER.fullmatch(tokens[index]):
+            if index < 0 or not is_name(tokens[index]):
                 break
             index -= 1
+    # Skip specifiers, attributes, and alignas(...).
     while index >= 0:
         if tokens[index] in DECL_SPECIFIERS:
             index -= 1
-        elif tokens[index] == "]" and index >= 1 and tokens[index - 1] == "]":
-            opening = group_start(tokens, index, "[")
+        elif tokens[index - 1:index + 1] == ["]", "]"]:
+            opening = partner(tokens, index, "[", -1)
             if opening is None:
                 break
             index = opening - 1
         elif tokens[index] == ")":
-            opening = group_start(tokens, index, "(")
-            if opening is None or opening == 0 or tokens[opening - 1] != "alignas":
+            opening = partner(tokens, index, "(", -1)
+            if not opening or tokens[opening - 1] != "alignas":
                 break
             index = opening - 2
         else:
@@ -276,18 +170,16 @@ def placeholder_context(tokens: list[str], start: int) -> str:
     if index < 0 or tokens[index] in {";", "{", "}", "else", "do"}:
         return "statement"
     previous = tokens[index]
-    if previous == ":" and (index == 0 or tokens[index - 1] != ":"):
+    if previous == ":" and tokens[index - 1:index] != [":"]:
         return "statement"  # a label or access specifier
     if previous == "new":
         return "new"
     if previous == ")":
-        opening = group_start(tokens, index, "(")
-        if opening is not None and opening >= 1 and tokens[opening - 1] == "new":
+        opening = partner(tokens, index, "(", -1)
+        if opening and tokens[opening - 1] == "new":
             return "new"  # placement new
     if previous == "(":
-        keyword = index - 1
-        if keyword >= 0 and tokens[keyword] == "constexpr":
-            keyword -= 1
+        keyword = index - 1 - (tokens[index - 1:index] == ["constexpr"])
         if keyword >= 0 and tokens[keyword] in CONDITION_KEYWORDS:
             return "statement"
     return "other"
@@ -295,19 +187,18 @@ def placeholder_context(tokens: list[str], start: int) -> str:
 
 def declaration_allowed(tokens: list[str]) -> bool:
     """Apply the rules to the tokens that follow a declaration's `auto`."""
-    index = 0
-    parentheses = 0
+    index = parentheses = 0
     while index < len(tokens) and (tokens[index] in {"*", "&", "("} or tokens[index] in DECL_SPECIFIERS):
         parentheses += tokens[index] == "("
         index += 1
-    if index == len(tokens) or not IDENTIFIER.fullmatch(tokens[index]):
+    if index == len(tokens) or not is_name(tokens[index]):
         return True  # a structured binding, or an expression such as auto{x}
     index += 1
     while index < len(tokens) and tokens[index] == ")" and parentheses:
         parentheses -= 1
         index += 1
     while tokens[index:index + 2] == ["[", "["]:
-        end = group_end(tokens, index)
+        end = partner(tokens, index, "]")
         if end is None:
             return False
         index = end + 1
@@ -317,7 +208,7 @@ def declaration_allowed(tokens: list[str]) -> bool:
     if following == "=":
         initializer = tokens[index + 1:]
     elif following in {"(", "{"}:
-        initializer = tokens[index + 1:group_end(tokens, index)]
+        initializer = tokens[index + 1:partner(tokens, index, PAIRS[following])]
     else:
         return False
     lambda_allowed = lambda_initializer_allowed(initializer)
@@ -328,60 +219,23 @@ def declaration_allowed(tokens: list[str]) -> bool:
     return iterator_call(leading_expression(initializer))
 
 
-def lexical_context(source: str) -> tuple[str, set[int]]:
-    """Mask literals/comments without moving code, and locate comment opt-outs."""
-    pieces: list[str] = []
-    opt_out_lines: set[int] = set()
-    position = 0
-    line_number = 1
-    for token in CPP_TOKEN.finditer(source):
-        gap = source[position:token.start()]
-        pieces.append(gap)
-        line_number += gap.count("\n")
-        text = token[0]
-        if token.lastgroup == "skip":
-            if text.startswith(("//", "/*")):
-                for number, comment_line in enumerate(text.split("\n"), start=line_number):
-                    if "auto-ok" in comment_line:
-                        opt_out_lines.add(number)
-            pieces.append(re.sub(r"[^\n\r]", " ", text))
-        else:
-            pieces.append(text)
-        line_number += text.count("\n")
-        position = token.end()
-    pieces.append(source[position:])
-    return "".join(pieces), opt_out_lines
-
-
-def direct_iterator_return(body: list[str]) -> bool:
-    # Recognize a single returned iterator call, not incidental calls elsewhere
-    # in a body or an iterator comparison whose result is a bool.
-    return len(body) > 2 and body[0] == "return" and body[-1] == ";" and iterator_call(body[1:-1])
-
-
 def lambda_initializer_allowed(initializer: list[str]) -> bool | None:
-    """Return None for another initializer, otherwise apply lambda/iterator rules."""
-    tokens = iter(initializer)
-    first = next(tokens, None)
-    parentheses = 0
-    while first == "(":
-        parentheses += 1
-        first = next(tokens, None)
-    if first != "[":
+    """None when the initializer is not a lambda, otherwise whether it is allowed.
+
+    A lambda object is allowed. An invoked lambda is allowed only when its body
+    is one `return` of an iterator call.
+    """
+    parentheses = next((i for i, token in enumerate(initializer) if token != "("), len(initializer))
+    if initializer[parentheses:parentheses + 1] != ["["]:
         return None
+    tokens = iter(initializer[parentheses + 1:])
 
     def consume_group(opener: str, contents: list[str] | None = None) -> bool:
-        stack = [">" if opener == "<" else PAIRS[opener]]
+        stack = [PAIRS.get(opener, ">")]
         for token in tokens:
-            if token in PAIRS:
-                stack.append(PAIRS[token])
-            elif token == "<" and stack[-1] == ">":
-                stack.append(">")
-            elif token == ">" and stack[-1] == ">":
-                stack.pop()
-                if not stack:
-                    return True
-            elif token in PAIRS.values():
+            if token in PAIRS or (token == "<" and stack[-1] == ">"):
+                stack.append(PAIRS.get(token, ">"))
+            elif token in CLOSERS or (token == ">" and stack[-1] == ">"):
                 if token != stack.pop():
                     return False
                 if not stack:
@@ -400,36 +254,33 @@ def lambda_initializer_allowed(initializer: list[str]) -> bool | None:
     for token in tokens:
         if token == "requires" and previous in {"requires", "&", "|", "!", "?", ":"}:
             requires_expression = True
-        if token == "{":
-            if requires_expression:
-                if not consume_group("{"):
-                    return False
-                requires_expression = False
-                previous = token
-                continue
+        if token == "{" and not requires_expression:
             body: list[str] = []
             if not consume_group("{", body):
                 return False
-            following = next(tokens, None)
             invoked = False
-            while True:
-                if following == ")" and parentheses:
-                    parentheses -= 1
-                    following = next(tokens, None)
-                elif following == "(" and not invoked:
+            following = next(tokens, None)
+            while (following == ")" and parentheses) or (following == "(" and not invoked):
+                if following == "(":
                     if not consume_group("("):
                         return False
                     invoked = True
-                    following = next(tokens, None)
                 else:
-                    break
+                    parentheses -= 1
+                following = next(tokens, None)
             if parentheses or following not in {None, ";", ",", ")", "}"}:
                 return False
-            return not invoked or direct_iterator_return(body)
-        if token in {"(", "["} or (first_header_token and token == "<"):
+            # Only a body that returns one iterator call, not an iterator
+            # comparison or an incidental call, yields an iterator.
+            return not invoked or (
+                len(body) > 2 and body[0] == "return" and body[-1] == ";" and iterator_call(body[1:-1])
+            )
+        if token in PAIRS or (first_header_token and token == "<"):
             if not consume_group(token):
                 return False
-        elif token in {";", "}", "]", ")"}:
+            if token == "{":
+                requires_expression = False  # that brace held a requires-expression
+        elif token in CLOSERS or token == ";":
             return False
         first_header_token = False
         previous = token
@@ -444,86 +295,94 @@ def line_allowed(code_line: str, source: str, line_offset: int) -> bool:
         if token != "auto":
             continue
         start = end = index
-        if index >= 2 and tokens[index - 2:index] == ["decltype", "("] and tokens[index + 1:index + 2] == [")"]:
+        if tokens[index - 2:index] == ["decltype", "("] and tokens[index + 1:index + 2] == [")"]:
             start, end = index - 2, index + 1
         context = placeholder_context(tokens, start)
-        if context == "new":
-            return False
-        if context == "statement" and not declaration_allowed(
+        if context == "new" or (context == "statement" and not declaration_allowed(
             statement_tokens(source, line_offset + matches[end].end())
-        ):
+        )):
             return False
     return True
 
 
-def matches_allowlist(relative_path: str, line: str, rules: list[AllowRule]) -> bool:
-    stripped = line.strip()
-    for rule in rules:
-        if rule.relative_path == relative_path and rule.snippet in stripped:
-            return True
-    return False
+def cpp_files(repo_root: Path) -> list[str]:
+    # Include untracked, non-ignored files so a new test file is audited
+    # locally before CI sees it.
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=repo_root, check=True, capture_output=True, text=True,
+    ).stdout
+    files: list[str] = []
+    for name in sorted(set(listed.split("\0")) - {""}):
+        path = Path(name)
+        in_build = any(part in {"build", "_deps"} or part.startswith("build-") for part in path.parts[:-1])
+        if path.suffix in CPP_SUFFIXES and not in_build and (repo_root / path).exists():
+            files.append(path.as_posix())  # exists() skips a deletion not yet staged
+    return files
 
 
-def collect_violations(repo_root: Path, allowlist: list[AllowRule]) -> list[Violation]:
-    violations: list[Violation] = []
-    for path in tracked_cpp_files(repo_root):
-        relative_path = path.relative_to(repo_root).as_posix()
-        source = path.read_text()
-        code, opt_out_lines = lexical_context(source)
-        offset = 0
-        for line_number, line in enumerate(source.split("\n"), start=1):
-            line_offset = offset
-            offset += len(line) + 1
-            code_line = code[line_offset:line_offset + len(line)]
-            if not WORD_AUTO.search(code_line):
-                continue
-            if line_number in opt_out_lines or line_allowed(code_line, source, line_offset):
-                continue
-            if matches_allowlist(relative_path, line, allowlist):
-                continue
-            violations.append(
-                Violation(relative_path=relative_path, line_number=line_number, line=line.rstrip())
-            )
+def collect_violations(repo_root: Path, rules: list[tuple[str, str]]) -> list[tuple[str, int, str]]:
+    violations: list[tuple[str, int, str]] = []
+    for relative_path in cpp_files(repo_root):
+        source = (repo_root / relative_path).read_text()
+        opt_out_lines: set[int] = set()
+
+        def blank(match: re.Match[str]) -> str:
+            """Blank a literal or comment without moving code, noting `auto-ok` comment lines."""
+            if match.lastgroup != "skip":
+                return match[0]
+            if match[0].startswith(("//", "/*")):
+                first = source.count("\n", 0, match.start()) + 1
+                parts = enumerate(match[0].split("\n"), start=first)
+                opt_out_lines.update(number for number, part in parts if "auto-ok" in part)
+            return re.sub(r"[^\n\r]", " ", match[0])
+
+        code = CPP_TOKEN.sub(blank, source)
+        line_offset = 0
+        for line_number, (line, code_line) in enumerate(zip(source.split("\n"), code.split("\n")), 1):
+            if (
+                WORD_AUTO.search(code_line)
+                and line_number not in opt_out_lines
+                and not line_allowed(code_line, source, line_offset)
+                and not any(path == relative_path and snippet in line.strip() for path, snippet in rules)
+            ):
+                violations.append((relative_path, line_number, line.strip()))
+            line_offset += len(line) + 1
     return violations
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--repo-root", default=".")
-    parser.add_argument("--allowlist", default=DEFAULT_ALLOWLIST)
-    parser.add_argument("--write-allowlist", action="store_true")
-    return parser.parse_args()
-
-
-def write_allowlist(path: Path, violations: list[Violation]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [
-        "# Exceptions to the explicit-type rule, one per line:",
-        "# relative/path.cpp|line snippet",
-    ]
-    for violation in violations:
-        lines.append(f"{violation.relative_path}|{violation.line.strip()}")
-    path.write_text("\n".join(lines) + "\n")
+def read_allowlist(path: Path) -> list[tuple[str, str]]:
+    rules: list[tuple[str, str]] = []
+    for raw in path.read_text().splitlines() if path.exists() else []:
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#"):
+            relative_path, bar, snippet = stripped.partition("|")
+            if not bar:
+                raise ValueError(f"invalid allowlist rule: {raw!r}")
+            rules.append((relative_path.strip(), snippet.strip()))
+    return rules
 
 
 def main() -> int:
-    args = parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo-root", default=".")
+    parser.add_argument("--allowlist", default="tools/cpp_auto_allowlist.txt")
+    parser.add_argument("--write-allowlist", action="store_true")
+    args = parser.parse_args()
     repo_root = Path(args.repo_root).resolve()
-    allowlist_path = repo_root / args.allowlist
-    allowlist = [] if args.write_allowlist else read_allowlist(allowlist_path)
-    violations = collect_violations(repo_root, [] if args.write_allowlist else allowlist)
+    allowlist = repo_root / args.allowlist
+    violations = collect_violations(repo_root, [] if args.write_allowlist else read_allowlist(allowlist))
     if args.write_allowlist:
-        write_allowlist(allowlist_path, violations)
+        allowlist.parent.mkdir(parents=True, exist_ok=True)
+        header = ["# Exceptions to the explicit-type rule, one per line:", "# relative/path.cpp|line snippet"]
+        allowlist.write_text("\n".join(header + [f"{path}|{line}" for path, _, line in violations]) + "\n")
         return 0
     if not violations:
         print("cpp_auto_audit: no disallowed local auto usage found")
         return 0
     print("cpp_auto_audit: disallowed local auto usage found", file=sys.stderr)
-    for violation in violations:
-        print(
-            f"{violation.relative_path}:{violation.line_number}: {violation.line.strip()}",
-            file=sys.stderr,
-        )
+    for path, line_number, line in violations:
+        print(f"{path}:{line_number}: {line}", file=sys.stderr)
     return 1
 
 

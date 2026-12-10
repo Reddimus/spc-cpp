@@ -11,13 +11,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
-from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests" / "fixtures" / "arcgis_layers_2026-09-03.json"
+QUERY = urlencode({
+    "where": "1=1", "outFields": "*", "returnGeometry": "false",
+    "resultRecordCount": "1", "orderByFields": "objectid", "f": "json",
+})
 
 
 def fetch_json(url: str) -> dict[str, object]:
@@ -45,7 +48,7 @@ def main() -> int:
     for service in contract["services"]:
         try:
             live = fetch_json(service["url"])
-        except (OSError, URLError, TimeoutError, json.JSONDecodeError) as error:
+        except (OSError, json.JSONDecodeError) as error:
             failures.append(f"{service['name']}: fetch failed: {error}")
             continue
         if live.get("currentVersion") != service["currentVersion"]:
@@ -57,22 +60,12 @@ def main() -> int:
             failures.append(f"{service['name']}: layer ids, names, or parents changed")
             continue
         service_url = service["url"].split("?", 1)[0]
-        query = urlencode(
-            {
-                "where": "1=1",
-                "outFields": "*",
-                "returnGeometry": "false",
-                "resultRecordCount": "1",
-                "orderByFields": "objectid",
-                "f": "json",
-            }
-        )
         for layer_id in service["queryable"]:
             queried += 1
-            query_url = f"{service_url}/{layer_id}/query?{query}"
+            query_url = f"{service_url}/{layer_id}/query?{QUERY}"
             try:
                 response = fetch_json(query_url)
-            except (OSError, URLError, TimeoutError, json.JSONDecodeError) as error:
+            except (OSError, json.JSONDecodeError) as error:
                 failures.append(f"{service['name']} layer {layer_id}: query failed: {error}")
                 continue
             if "error" in response or not isinstance(response.get("features"), list):
