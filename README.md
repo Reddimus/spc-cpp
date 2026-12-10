@@ -163,6 +163,15 @@ const spc::ArcGISClient client{
 
 Default clients are thread-safe, and each instance owns its own pooled libcurl transport; pass a shared `std::shared_ptr<spc::HttpClient>` to reuse one pool across multiple clients. To plug in your own HTTP client or mock responses in tests, implement `spc::HttpTransport` (concurrent `get` calls must be thread-safe):
 
+```mermaid
+flowchart LR
+    AG["ArcGISClient"] --> T{{"HttpTransport"}}
+    SF["StaticFeedClient"] --> T
+    AR["ArchiveClient"] --> T
+    T --> HC["HttpClient (default: pooled libcurl)"]
+    T --> Own["Your Transport or Test Mock"]
+```
+
 ```cpp
 struct MyTransport final : spc::HttpTransport {
     spc::Result<spc::HttpResponse> get(std::string_view url) const override;
