@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A geometry whose Esri `rings` hold no polygon, such as `[null]`, `[[]]`, or
+  only a hole, uses the GeoJSON `coordinates` beside it, as `null` and `[]`
+  already did (#82).
+- An Esri ring with an unreadable point is dropped, as a GeoJSON ring already
+  was, and the rest of the payload is kept. It used to fail the whole payload
+  (#86).
+- An Esri `wkid` or `latestWkid` given as a numeric string, such as `"4326"`,
+  is read like the number. It used to fail as unsupported (#83).
+- Fire weather treats upper-case `DN` 0 as no risk, as it does lower-case `dn`
+  0. SPC's static fire-weather files mark "No Areas" this way (#85).
+- A categorical band named only by an upper-case `DN` string, such as
+  `"SLGT"`, is kept, as lower-case `dn` already was (#87).
+- `make coverage` works with lcov 2.0 and GCC 15. It now reports on `src/` and
+  `include/` only, leaving out the test files that lcov rejected (#88).
+
 ## [0.4.18] - 2026-12-03
 
 ### Fixed

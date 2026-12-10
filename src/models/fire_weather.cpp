@@ -73,8 +73,8 @@ FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t
 			continue;
 		}
 		std::string label = detail::first_string(*props, {"LABEL", "label"});
-		if (detail::try_json_number_or_numeric_string(*props, "dn") == 0.0 ||
-			label == "Probability Too Low") {
+		// Band 0 is no risk; SPC's static files label it "No Areas".
+		if (detail::dn_value(*props) == 0.0 || label == "Probability Too Low") {
 			continue;
 		}
 		FireWeatherFeature f;

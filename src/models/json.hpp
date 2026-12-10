@@ -53,9 +53,9 @@ std::optional<double> try_json_number_or_numeric_string(const Json& obj, const c
 double json_number_or_numeric_string(const Json& obj, const char* key);
 
 /// The `dn` band code, or `DN` as the static SPC feeds spell it; nullopt when
-/// neither is a readable number. Only for naming a band that has no label:
-/// static probability files give conditional-intensity areas a `DN` too, so
-/// it is never read as a probability.
+/// neither is a readable number. Only for naming a band, or spotting band 0
+/// (no risk): static probability files give conditional-intensity areas a
+/// `DN` too, so it is never read as a probability.
 std::optional<double> dn_value(const Json& obj);
 
 /// The LABEL/label/dn probability normalized to [0, 1]. Values above 1 are
@@ -70,7 +70,8 @@ std::string spc_ts_to_iso8601(std::string_view spc_ts);
 /// members are numbers. Extra dimensions such as elevation are ignored.
 std::optional<LonLat> read_point(const Json& point);
 
-/// Outer rings of a GeoJSON Polygon or MultiPolygon. Holes are dropped.
+/// Outer rings of a GeoJSON Polygon or MultiPolygon. Holes are dropped, and so
+/// is a ring with an unreadable point.
 std::vector<Polygon> parse_rings(const Json& geom);
 
 /// Outer rings of an Esri `{"rings": [...]}` geometry. Esri mixes outer
@@ -78,8 +79,8 @@ std::vector<Polygon> parse_rings(const Json& geom);
 /// dropped so the result matches `parse_rings` for the same layer. Web Mercator
 /// is converted to degrees with at most one metre of boundary error. A geometry
 /// needing more added points than its payload's `ProjectionBudget` has left
-/// fails. A geometry reference overrides the response reference.
-/// Malformed points fail for every supported spatial reference.
+/// fails. A geometry reference overrides the response reference. A ring with
+/// an unreadable point is dropped, as in `parse_rings`.
 std::vector<Polygon> parse_esri_rings(const Json& geom, const Json* reference = nullptr);
 
 /// Shoelace signed area; positive means counter-clockwise.
@@ -110,7 +111,7 @@ struct ProjectionBudget {
 };
 
 /// One per response: shares the collection reference and projection budget
-/// across all features. Reads Esri `rings` when that is a non-empty array, and
+/// across all features. Reads Esri `rings` when they hold a polygon, and
 /// GeoJSON `coordinates` otherwise. The budget is the payload's. A caller that
 /// builds one payload from several responses passes the same `shared` budget
 /// for each; otherwise the response is the payload and the parser uses its own.

@@ -73,14 +73,14 @@ bench:
 	@$(CMAKE) --build build-bench -j$(NPROC)
 	@./build-bench/benchmarks/spc_benchmarks $(BENCH_ARGS)
 
+# Reports on the library's own sources only. lcov 2.0 rejects the function end
+# lines GCC 15 records for some GoogleTest macros in the test files.
 coverage:
 	@$(CMAKE) -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DSPC_ENABLE_COVERAGE=ON
 	@$(CMAKE) --build build-coverage -j$(NPROC)
 	@ctest --test-dir build-coverage --output-on-failure
 	@lcov --capture --directory build-coverage --output-file build-coverage/coverage.info \
-		--ignore-errors mismatch
-	@lcov --remove build-coverage/coverage.info '/usr/*' '*/_deps/*' \
-		--output-file build-coverage/coverage.info --ignore-errors unused
+		--include '$(CURDIR)/src/*' --include '$(CURDIR)/include/*'
 	@genhtml build-coverage/coverage.info --output-directory build-coverage/report
 	@echo "Report: build-coverage/report/index.html"
 

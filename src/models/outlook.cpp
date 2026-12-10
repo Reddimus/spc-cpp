@@ -87,7 +87,7 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 		if (of.label.empty()) {
 			of.label = label_from_dn(*props);
 			if (of.label.empty()) {
-				of.label = detail::json_string(*props, "dn");
+				of.label = detail::first_string(*props, {"dn", "DN"});
 			}
 		}
 		of.severity = severity_from_label(of.label);
