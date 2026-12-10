@@ -12,15 +12,17 @@
 
 namespace spc {
 
+/// One active mesoscale discussion.
 struct MesoscaleDiscussion {
-	std::string name;		 ///< e.g. "MD 0746"
-	std::string folder_path; ///< e.g. "MD 0746 Active Till 0945 UTC"
-	std::string url;		 ///< the discussion page on spc.noaa.gov
-	std::vector<Polygon> rings;
+	std::string name;			///< e.g. "MD 0746"
+	std::string folder_path;	///< e.g. "MD 0746 Active Till 0945 UTC"
+	std::string url;			///< the discussion page on spc.noaa.gov
+	std::vector<Polygon> rings; ///< the area the discussion covers
 };
 
+/// The mesoscale discussions active now.
 struct MesoscalePayload {
-	std::vector<MesoscaleDiscussion> discussions;
+	std::vector<MesoscaleDiscussion> discussions; ///< empty when none are active
 };
 
 /// Parse the mesoscale-discussion layer (Esri or GeoJSON). The "NoArea"

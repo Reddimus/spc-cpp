@@ -15,7 +15,7 @@ CHECK_CLANG_FORMAT = $(CLANG_FORMAT) --version 2>/dev/null | grep -q 'version 18
 	{ echo "make lint and make format need clang-format 18; see CONTRIBUTING.md"; exit 1; }
 
 .PHONY: all build debug configure configure-debug test test-consumers fixtures-check lint \
-	test-tools lint-md format format-md tidy bench coverage pre-commit install-hooks clean help
+	test-tools lint-md format format-md tidy bench coverage docs pre-commit install-hooks clean help
 
 all: build
 
@@ -59,6 +59,12 @@ format:
 
 format-md:
 	$(MARKDOWNLINT) --fix "**/*.md"
+
+# API reference in build-docs/html. Any Doxygen warning, such as an undocumented
+# public symbol, fails it. CI uses Ubuntu 24.04's Doxygen (1.9.8).
+docs:
+	@doxygen docs/Doxyfile
+	@echo "Reference: build-docs/html/index.html"
 
 # Compile the libraries with clang-tidy 18. CONTRIBUTING.md shows how on macOS.
 tidy:
@@ -112,6 +118,7 @@ help:
 	@echo "make lint            clang-format 18 check and the auto audit"
 	@echo "make test-tools      Test the scripts in tools/"
 	@echo "make lint-md         Markdown lint"
+	@echo "make docs            API reference; fails on undocumented symbols (needs Doxygen)"
 	@echo "make fixtures-check  Verify tests/fixtures/SHA256SUMS"
 	@echo "make test-consumers  Build installed and FetchContent consumers"
 	@echo "make tidy            Compile the libraries with clang-tidy"

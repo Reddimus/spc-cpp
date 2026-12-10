@@ -14,6 +14,7 @@ namespace spc {
 /// gentle on IEM; SPC and NOAA publish no rate limit. Thread-safe.
 class RateLimiter {
 public:
+	/// The defaults allow a burst of 2, then 1 request per second.
 	struct Config {
 		std::uint16_t max_tokens = 2; ///< bucket size (burst); at least 1
 		/// Time to earn one token. Zero or less becomes 1000 ms.
@@ -24,6 +25,8 @@ public:
 		std::int32_t daily_limit{0}; ///< requests per UTC day; 0 means no cap
 	};
 
+	/// Starts with `initial_tokens` in the bucket. Out-of-range settings are
+	/// adjusted as `Config` describes.
 	explicit RateLimiter(Config config);
 
 	/// Take a token if one is available now.
@@ -49,6 +52,7 @@ public:
 	/// requests counted today.
 	void reset() noexcept;
 
+	/// The settings in use, after any adjustment.
 	[[nodiscard]] const Config& config() const noexcept;
 
 private:
@@ -72,8 +76,11 @@ private:
 /// Calls `limiter.acquire()` on construction and records the result.
 class ScopedRateLimit {
 public:
+	/// Blocks as `limiter.acquire()` does. Keeps no reference to `limiter`.
 	explicit ScopedRateLimit(RateLimiter& limiter);
+	/// Whether the constructor got a token.
 	[[nodiscard]] bool acquired() const noexcept;
+	/// Same as `acquired()`.
 	explicit operator bool() const noexcept;
 
 private:

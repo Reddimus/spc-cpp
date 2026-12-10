@@ -20,8 +20,8 @@ namespace spc {
 /// An HTTP response. Any status code is a successful transfer; the clients
 /// decide what a non-200 status means.
 struct HttpResponse {
-	std::int16_t status_code{0};
-	std::string body;
+	std::int16_t status_code{0}; ///< e.g. 200 or 404
+	std::string body;			 ///< decompressed, usually JSON
 	/// Headers of the final response, after redirects.
 	std::vector<std::pair<std::string, std::string>> headers;
 };
@@ -31,11 +31,13 @@ struct ClientConfig {
 	/// Prefix for relative paths. Leave empty to pass absolute URLs, which is
 	/// what the SDK's clients do.
 	std::string base_url;
+	/// Sent with every request. Name your app and a contact, e.g.
+	/// "myapp/1.0 (you@example.com)", so the services can reach you.
 	std::string user_agent{"spc-cpp/" SPC_VERSION_STRING " (contact@predictioncast.ai)"};
 	/// Transfer deadline: 0 (unlimited) through INT_MAX / 1000 seconds, for all
 	/// supported libcurl versions. Invalid values fail before sending.
 	std::chrono::seconds timeout{15};
-	bool verify_ssl{true};
+	bool verify_ssl{true}; ///< false skips TLS certificate and host checks; for testing only
 	/// Largest decoded body accepted from the final response; 0 means no
 	/// limit. Bodies are held in memory and parsed whole, and an IEM date
 	/// range can be arbitrarily large. A bigger response fails with
@@ -55,14 +57,19 @@ class HttpTransport {
 public:
 	virtual ~HttpTransport() = default;
 
+	/// Fetch `path`, an absolute URL when a client calls. Return any HTTP
+	/// status as a response; return an Error only when no response arrived.
 	[[nodiscard]] virtual Result<HttpResponse> get(std::string_view path) const = 0;
 
 protected:
+	///@{
+	/// Protected so only a derived transport is copied or moved, never sliced.
 	HttpTransport() = default;
 	HttpTransport(const HttpTransport&) = default;
 	HttpTransport& operator=(const HttpTransport&) = default;
 	HttpTransport(HttpTransport&&) = default;
 	HttpTransport& operator=(HttpTransport&&) = default;
+	///@}
 };
 
 /// libcurl-backed transport. Follows redirects, accepts compressed bodies,
@@ -73,11 +80,15 @@ protected:
 /// handle, and handles are reused so connections stay open between requests.
 class HttpClient final : public HttpTransport {
 public:
+	/// Nothing is sent until `get`; a bad `config` fails there.
 	explicit HttpClient(ClientConfig config = {});
 	~HttpClient() override;
 
+	///@{
+	/// A moved-from client fails every `get` with `ErrorCode::InvalidRequest`.
 	HttpClient(HttpClient&&) noexcept;
 	HttpClient& operator=(HttpClient&&) noexcept;
+	///@}
 	HttpClient(const HttpClient&) = delete;
 	HttpClient& operator=(const HttpClient&) = delete;
 

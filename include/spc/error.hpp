@@ -11,7 +11,9 @@
 
 namespace spc {
 
+/// What kind of failure an `Error` is.
 enum class ErrorCode {
+	/// Not a failure; only `Error::ok()` has it.
 	Ok = 0,
 	/// Connection, TLS, or timeout failure, or a reply that is not HTTP.
 	NetworkError,
@@ -38,9 +40,12 @@ enum class ErrorCode {
 	/// geometry that cannot be converted, or an allocation failure inside the
 	/// call. Valid JSON without the expected fields parses to an empty result.
 	ParseError,
+	/// Any other HTTP status, such as 422 for a bad `ArchiveClient` timestamp;
+	/// `Error::http_status` holds it.
 	Unknown
 };
 
+/// The enumerator's name, e.g. "FeedUnavailable".
 [[nodiscard]] constexpr std::string_view to_string(ErrorCode code) noexcept {
 	switch (code) {
 		case ErrorCode::Ok:
@@ -76,9 +81,10 @@ enum class Feed404 : std::uint8_t {
 	NoActiveOutlook,
 };
 
+/// Why a call failed.
 struct Error {
-	ErrorCode code{ErrorCode::Unknown};
-	std::string message;
+	ErrorCode code{ErrorCode::Unknown}; ///< branch on this, not on `message`
+	std::string message; ///< for people and logs; ArcGIS's own message when it sent one
 	/// HTTP status, or 0. For an ArcGIS error (sent with HTTP 200) this is the
 	/// ArcGIS code when it lies in 100..599, and 0 otherwise.
 	int http_status{0};
@@ -86,6 +92,7 @@ struct Error {
 	/// "arcgisCode=0" means the error carried no usable code.
 	std::string detail;
 
+	/// True only for the placeholder from `ok()`.
 	[[nodiscard]] constexpr bool is_ok() const noexcept { return code == ErrorCode::Ok; }
 
 	/// True when SPC has not issued the product: no data, not a failure.
@@ -93,8 +100,12 @@ struct Error {
 		return code == ErrorCode::FeedUnavailable;
 	}
 
+	/// An `ErrorCode::Ok` placeholder that is not a failure.
 	[[nodiscard]] static Error ok() { return {ErrorCode::Ok, "", 0, ""}; }
 
+	///@{
+	/// An Error with the matching code, `msg`, and no HTTP status. A custom
+	/// `HttpTransport` reports failures with these.
 	[[nodiscard]] static Error network(std::string msg) {
 		return {ErrorCode::NetworkError, std::move(msg), 0, ""};
 	}
@@ -122,6 +133,7 @@ struct Error {
 	[[nodiscard]] static Error invalid_request(std::string msg) {
 		return {ErrorCode::InvalidRequest, std::move(msg), 0, ""};
 	}
+	///@}
 
 	/// An Error for a non-200 HTTP response. `semantics` says what a 404
 	/// means for the feed that answered.
