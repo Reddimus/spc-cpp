@@ -5,7 +5,7 @@
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/cpp/23)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A lightweight C++23 client for NOAA Storm Prediction Center (SPC) severe-weather data: convective and fire-weather outlooks, mesoscale discussions, watches, and local storm reports. It reads [NOAA's ArcGIS services](https://mapservices.weather.noaa.gov/vector/rest/services/), [SPC's static GeoJSON feeds](https://www.spc.noaa.gov/gis/), and the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) archive with no API key required. The [API reference](https://reddimus.github.io/spc-cpp/) documents every call, type, and field.
+A lightweight C++23 client for NOAA Storm Prediction Center (SPC) severe-weather data: convective and fire-weather outlooks, mesoscale discussions, watches, and local storm reports. It reads [NOAA's ArcGIS services](https://mapservices.weather.noaa.gov/vector/rest/services/), [SPC's static GeoJSON feeds](https://www.spc.noaa.gov/gis/), and the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) archive with no API key required. The [API reference](https://reddimus.github.io/spc-cpp/) documents every call, type, and field; each release has its own copy, such as [v0.4.19](https://reddimus.github.io/spc-cpp/v0.4.19/).
 
 ![NOAA SPC Day 2 Categorical Outlook parsed by spc-cpp](docs/assets/outlook-overview.png)
 
@@ -172,7 +172,7 @@ const spc::ArcGISClient client{std::make_shared<MyTransport>()};
 
 ## Examples
 
-Run any [example](examples/) directly from a build: `make run-parse_outlook` (offline), `make run-arcgis`, `make run-static_feed`, `make run-fire_weather`, `make run-archive`, or `make run-watches`.
+Run any [example](examples/) directly from a build: `make run-parse_outlook` (offline), `make run-arcgis`, `make run-static_feed`, `make run-fire_weather`, `make run-archive`, or `make run-watches`. The API reference shows each one with its calls linked: see [Examples](https://reddimus.github.io/spc-cpp/examples.html).
 
 ## Contributing and security
 

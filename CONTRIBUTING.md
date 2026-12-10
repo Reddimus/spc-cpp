@@ -51,7 +51,7 @@ make test-tools       # Tests for the scripts in tools/
 make lint-md          # Markdown lint (requires Node.js)
 make fixtures-check   # Verify tests/fixtures/SHA256SUMS
 make test-consumers   # Verify install, find_package, FetchContent, and Quick Start
-make docs             # API reference; fails on undocumented public symbols (requires Doxygen)
+make docs             # API reference; fails on undocumented public symbols (requires Doxygen and Python 3)
 ```
 
 You can also run sanitizers and `clang-tidy` locally:

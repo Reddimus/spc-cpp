@@ -3,11 +3,17 @@
 # repository root, where make runs.
 
 PROJECT_NAME           = spc-cpp
+# The release a site documents; docs.yml sets it, and it is blank locally.
+PROJECT_NUMBER         = $(SPC_DOCS_VERSION)
 PROJECT_BRIEF          = "C++23 client for NOAA Storm Prediction Center data"
 OUTPUT_DIRECTORY       = build-docs
-INPUT                  = docs/mainpage.md include/spc
+INPUT                  = README.md include/spc docs/examples.dox
 RECURSIVE              = YES
-USE_MDFILE_AS_MAINPAGE = docs/mainpage.md
+# The README is the main page. The filter draws its diagrams and fixes its links.
+USE_MDFILE_AS_MAINPAGE = README.md
+FILTER_PATTERNS        = "*README.md=python3 docs/readme_filter.py"
+IMAGE_PATH             = docs/assets
+EXAMPLE_PATH           = examples
 # Show `#include <spc/...>` paths as users write them.
 STRIP_FROM_PATH        = include
 STRIP_FROM_INC_PATH    = include
