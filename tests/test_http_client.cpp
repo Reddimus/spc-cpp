@@ -400,14 +400,17 @@ ClientConfig unverified_tls() {
 	return config;
 }
 
-bool curl_has_tls() {
-	return (curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_SSL) != 0;
-}
-
-TEST(HttpClient, AnHttpsRequestRefusesARedirectToHttp) {
-	if (!curl_has_tls()) {
-		GTEST_SKIP() << "libcurl was built without TLS";
+/// Skips its tests when libcurl was built without TLS.
+class HttpClientTls : public testing::Test {
+protected:
+	void SetUp() override {
+		if ((curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_SSL) == 0) {
+			GTEST_SKIP() << "libcurl was built without TLS";
+		}
 	}
+};
+
+TEST_F(HttpClientTls, AnHttpsRequestRefusesARedirectToHttp) {
 	// Anyone on the path can alter the plaintext hop, so its body must not
 	// come back as the answer to an https request.
 	LoopbackServer plain{
@@ -447,10 +450,7 @@ TEST(HttpClient, AnHttpsRequestRefusesARedirectToHttp) {
 	EXPECT_TRUE(plain.requests().empty()) << "the plaintext server was contacted";
 }
 
-TEST(HttpClient, VerifiesCertificatesByDefault) {
-	if (!curl_has_tls()) {
-		GTEST_SKIP() << "libcurl was built without TLS";
-	}
+TEST_F(HttpClientTls, VerifiesCertificatesByDefault) {
 	// Every other TLS test turns verification off for the self-signed
 	// certificate, so this is the one that fails if the default stops checking.
 	TlsLoopbackServer secure{
@@ -463,10 +463,7 @@ TEST(HttpClient, VerifiesCertificatesByDefault) {
 	EXPECT_TRUE(secure.requests().empty());
 }
 
-TEST(HttpClient, AnHttpsRequestFollowsHttpsRedirects) {
-	if (!curl_has_tls()) {
-		GTEST_SKIP() << "libcurl was built without TLS";
-	}
+TEST_F(HttpClientTls, AnHttpsRequestFollowsHttpsRedirects) {
 	TlsLoopbackServer target{[](const LoopbackRequest& request) {
 		if (request.target == "/relative") {
 			return http_response("302 Found", "", "Location: /final\r\n");
@@ -485,10 +482,7 @@ TEST(HttpClient, AnHttpsRequestFollowsHttpsRedirects) {
 	EXPECT_EQ(target.requests().size(), 2U);
 }
 
-TEST(HttpClient, AnHttpRequestFollowsRedirectsToHttpAndHttps) {
-	if (!curl_has_tls()) {
-		GTEST_SKIP() << "libcurl was built without TLS";
-	}
+TEST_F(HttpClientTls, AnHttpRequestFollowsRedirectsToHttpAndHttps) {
 	LoopbackServer plain{
 		[](const LoopbackRequest&) { return http_response("200 OK", "plaintext"); }};
 	TlsLoopbackServer secure{
@@ -509,10 +503,7 @@ TEST(HttpClient, AnHttpRequestFollowsRedirectsToHttpAndHttps) {
 	EXPECT_EQ(to_https->body, "secure");
 }
 
-TEST(HttpClient, ReusedHandlesTakeTheRedirectRuleOfEachRequest) {
-	if (!curl_has_tls()) {
-		GTEST_SKIP() << "libcurl was built without TLS";
-	}
+TEST_F(HttpClientTls, ReusedHandlesTakeTheRedirectRuleOfEachRequest) {
 	// Sequential requests share one pooled handle, so neither rule may outlive
 	// the request that set it.
 	LoopbackServer plain{[](const LoopbackRequest& request) {
