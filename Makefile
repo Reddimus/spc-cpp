@@ -37,8 +37,14 @@ test: build
 test-consumers:
 	@./tools/test_consumers.sh
 
+# Each fixture must match its digest and be listed exactly once. Dotfiles, such
+# as a Finder .DS_Store, are not fixtures.
 fixtures-check:
-	@python3 tools/verify_fixture_checksums.py
+	@shasum -a 256 --strict --quiet -c tests/fixtures/SHA256SUMS
+	@{ find tests/fixtures -type f ! -path '*/.*' ! -path tests/fixtures/README.md \
+		! -path tests/fixtures/SHA256SUMS; sed 's/^[0-9a-f]\{64\}  //' tests/fixtures/SHA256SUMS; } | \
+		LC_ALL=C sort | uniq -c | awk '$$1 != 2 { sub(/^ *[0-9]+ /, ""); bad = 1; \
+		print "not listed exactly once in tests/fixtures/SHA256SUMS: " $$0 } END { exit bad }'
 
 lint:
 	@$(CHECK_CLANG_FORMAT)
