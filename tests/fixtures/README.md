@@ -15,6 +15,7 @@ flowchart LR
 - `day{1,2,3}otlk_cat.nolyr.geojson`: categorical outlooks with uppercase `LABEL`, `ISSUE`, `VALID`, `EXPIRE`, and `Polygon` / `MultiPolygon` geometry.
 - `day1otlk_torn.nolyr.geojson`: Day 1 tornado probabilities (2026-12-03). It also holds a conditional-intensity area (`LABEL` `"CIG1"`, `DN` 2), which is not a probability.
 - `day4prob.nolyr.geojson`: Day 4 probability (`LABEL` string `"0.15"`).
+- [May 14 Day 5](https://www.spc.noaa.gov/products/exper/day4-8/archive/2026/day5prob_20260514.nolyr.geojson) and [May 15 Day 4](https://www.spc.noaa.gov/products/exper/day4-8/archive/2026/day4prob_20260515.nolyr.geojson): two forecasts for May 18, 2026. Each 15% area has a hole for its 30% contour. Files end with an added newline.
 - `spc_404_no_active_outlook.html`: HTTP 404 HTML page returned when a product is not issued.
 
 ## NOAA ArcGIS (`mapservices.weather.noaa.gov`)

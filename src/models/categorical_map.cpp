@@ -159,11 +159,7 @@ Result<std::vector<std::string_view>> CategoricalMap::labels_at(LonLat point) co
 	return std::unexpected(detail::current_failure());
 }
 
-Result<std::optional<double>> Day48Map::probability_at(LonLat point) const try {
-	if (!in_range(point)) {
-		return std::unexpected(
-			Error::invalid_request("Expected longitude [-180,180] and latitude [-90,90]"));
-	}
+std::optional<double> Day48Map::contour_at(LonLat point) const {
 	std::optional<double> highest;
 	for (const Band& band : bands_) {
 		if ((!highest || band.probability > *highest) && covers(band.areas, point)) {
@@ -171,6 +167,28 @@ Result<std::optional<double>> Day48Map::probability_at(LonLat point) const try {
 		}
 	}
 	return highest;
+}
+
+Result<std::optional<double>> Day48Map::probability_at(LonLat point) const try {
+	if (!in_range(point)) {
+		return std::unexpected(
+			Error::invalid_request("Expected longitude [-180,180] and latitude [-90,90]"));
+	}
+	return contour_at(point);
+} catch (const std::exception&) {
+	return std::unexpected(detail::current_failure());
+}
+
+Result<Day48Comparison> Day48Map::compare_at(LonLat point, const Day48Map& update) const try {
+	if (start_ != update.start_ || issued_ >= update.issued_) {
+		return std::unexpected(
+			Error::invalid_request("Expected a later issue for the same forecast period"));
+	}
+	if (!in_range(point)) {
+		return std::unexpected(
+			Error::invalid_request("Expected longitude [-180,180] and latitude [-90,90]"));
+	}
+	return Day48Comparison{contour_at(point), update.contour_at(point)};
 } catch (const std::exception&) {
 	return std::unexpected(detail::current_failure());
 }

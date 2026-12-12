@@ -74,6 +74,12 @@ private:
 /// ISSUE, VALID and EXPIRE, when present, must be UTC YYYYMMDDHHMM strings.
 [[nodiscard]] Result<CategoricalMap> parse_categorical_map(std::string_view body);
 
+/// Highest contours at one point for the same forecast period. Missing is not zero.
+struct Day48Comparison {
+	std::optional<double> earlier; ///< Contour in the original outlook, if any.
+	std::optional<double> later;   ///< Contour in the updated outlook, if any.
+};
+
 /// One Day 4–8 severe outlook, including its issue and forecast times on quiet days.
 class Day48Map {
 public:
@@ -81,10 +87,16 @@ public:
 	[[nodiscard]] std::int32_t day() const noexcept { return day_; }
 	/// True if SPC drew no probability areas anywhere.
 	[[nodiscard]] bool empty() const noexcept { return bands_.empty(); }
+	/// SPC's "Potential Too Low" or "Predictability Too Low" on quiet days.
+	/// Empty for an unrecognized reason or when contours exist. Refers to static text.
+	[[nodiscard]] std::string_view quiet_reason() const noexcept { return reason_; }
 	/// Highest contour covering the point (0.15 means 15%), excluding holes. No match is nullopt,
 	/// not a probability of zero. Invalid coordinates return InvalidRequest.
 	/// As with `point_in_polygon`, exact edges can go either way.
 	[[nodiscard]] Result<std::optional<double>> probability_at(LonLat point) const;
+	/// Compare with a later issue, even if the day number changed. Returns InvalidRequest
+	/// for a different forecast period, a non-later issue or invalid coordinates.
+	[[nodiscard]] Result<Day48Comparison> compare_at(LonLat point, const Day48Map& update) const;
 
 	///@{
 	/// UTC issuance, start and exclusive end of the forecast.
@@ -104,7 +116,9 @@ private:
 	};
 	std::int32_t day_;
 	std::chrono::sys_seconds issued_, start_;
+	std::string_view reason_;
 	std::vector<Band> bands_;
+	[[nodiscard]] std::optional<double> contour_at(LonLat point) const;
 };
 
 /// Read one complete static SPC GeoJSON file, including historical outlooks.

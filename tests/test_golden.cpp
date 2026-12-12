@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -91,6 +90,8 @@ const std::vector<GoldenCase> kCases = {
 	 Product::ConditionalIntensity, 1, "tornado"},
 	{"day1otlk_torn.nolyr.geojson", Source::StaticFeed, Product::Probabilistic, 1, "tornado"},
 	{"day4prob.nolyr.geojson", Source::StaticFeed, Product::Day48, 4},
+	{"day4prob_20260515.nolyr.geojson", Source::StaticFeed, Product::Day48, 4},
+	{"day5prob_20260514.nolyr.geojson", Source::StaticFeed, Product::Day48, 5},
 	{"arcgis_day4_8_nonempty.synthetic.json", Source::ArcGIS, Product::Day48, 4},
 	{"arcgis_day1_fire_weather.esri.json", Source::ArcGIS, Product::FireWeather, 1},
 	{"arcgis_day2_fire_weather.esri.json", Source::ArcGIS, Product::FireWeather, 2},
@@ -166,9 +167,9 @@ std::optional<std::string> fetched(const GoldenCase& c, const std::string& body)
 			return text_of(arcgis.query_conditional_intensity(c.day, c.hazard));
 		case Product::Day48:
 			if (from_feed) {
-				using namespace std::chrono;
+				const Day48Map map = parse_day4_8_map(body, c.day).value();
 				return to_text(detail::current_day4_8(detail::parse_root_or_throw(body), c.day,
-													  sys_days{May / 16 / 2026} + 9h));
+													  map.issued_at()));
 			}
 			return text_of(arcgis.query_day4_8(c.day));
 		case Product::FireWeather:

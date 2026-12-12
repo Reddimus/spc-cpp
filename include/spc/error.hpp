@@ -22,8 +22,8 @@ enum class ErrorCode {
 	/// HTTP 500-599 other than 503, a redirect loop, or an ArcGIS query that
 	/// never finished paging.
 	ServerError,
-	/// A URL or ArcGIS service that no longer exists: a bug to report. A bad
-	/// layer id is `InvalidRequest`.
+	/// No file for the requested archive date and cycle, or a missing URL or
+	/// ArcGIS service. A bad layer id is `InvalidRequest`.
 	NotFound,
 	/// SPC has not issued this product right now; its static feeds answer
 	/// HTTP 404. This is normal (day 1 probabilities overnight, for example),
@@ -73,7 +73,7 @@ enum class ErrorCode {
 /// cannot tell "nothing issued" from "wrong URL", but the caller knows which
 /// feed it asked.
 enum class Feed404 : std::uint8_t {
-	/// The URL is wrong or retired: `ErrorCode::NotFound`. The default.
+	/// Missing resource, including an archive file: `ErrorCode::NotFound`. The default.
 	NotFound,
 	/// SPC's static products 404 when nothing is issued:
 	/// `ErrorCode::FeedUnavailable`.

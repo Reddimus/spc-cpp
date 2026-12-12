@@ -168,3 +168,13 @@ jobs:
               }
               $sample
           }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+              if ($env:PACKAGE -eq 'spc-preview') {
+                  $change = .\build-windows\Release\myapp.exe --compare
+                  $change
+                  if ($change.Count -ne 3 -or $change[1] -notlike '*15% contour over Wichita' -or
+                      $change[2] -notlike '*30% contour over Wichita') { throw 'Unexpected archived outlooks' }
+              } else {
+                  .\build-windows\Release\myapp.exe
+              }
+          }

@@ -8,12 +8,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Compare two SPC forecasts for the same period with `archived_day4_8_map`
+  and `Day48Map::compare_at`. `quiet_reason()` distinguishes low potential
+  from low predictability when SPC draws no contours.
 - Look up the highest Day 4–8 severe probability contour at a point with
   `StaticFeedClient::day4_8_map` or `parse_day4_8_map` for saved SPC GeoJSON.
   Both exclude holes and keep forecast times even when no areas were drawn.
 - Try the latest `main` SDK in a separate [source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip).
-  Pass a saved Day 4 file to `static_feed` to check Tulsa offline, or run it
-  without arguments for live outlooks.
+  Run `static_feed` for live Days 1–8 over Wichita, append `--compare` for
+  two archived outlooks or pass a saved Day 4 file to check Tulsa offline.
 - Build the C++ starter ZIP without Git or vcpkg. It uses system libcurl on
   macOS and Linux and builds libcurl with Schannel on Windows. Existing
   projects can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.

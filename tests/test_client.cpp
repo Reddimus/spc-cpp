@@ -192,6 +192,7 @@ TEST(Day48Map, QuietIsDatedAndDistinctFromMissingOrInvalidData) {
 	const Result<Day48Map> map = parse_day4_8_map(kQuietDay4, 4);
 	ASSERT_TRUE(map) << map.error().message;
 	EXPECT_TRUE(map->empty());
+	EXPECT_EQ(map->quiet_reason(), "Potential Too Low");
 	EXPECT_EQ(map->day(), 4);
 	EXPECT_EQ(map->issued_at(), sys_days{December / 2 / 2026} + 9h + 53min);
 	EXPECT_EQ(map->valid_from(), sys_days{December / 5 / 2026} + 12h);
@@ -216,6 +217,67 @@ TEST(Day48Map, ChecksDayBeforeFetchAndDistinguishesMissingFromEmpty) {
 	ASSERT_EQ(transport->requests.size(), 2u);
 	EXPECT_EQ(transport->requests.front(),
 			  "https://www.spc.noaa.gov/products/outlook/day8otlk_prob.nolyr.geojson");
+}
+
+TEST(Day48Map, ComparesOnlyLaterIssuesForTheSamePeriod) {
+	using namespace std::chrono;
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	transport->responses = {{200, read_fixture("day5prob_20260514.nolyr.geojson"), {}},
+							{200, read_fixture("day4prob_20260515.nolyr.geojson"), {}}};
+	const StaticFeedClient client{transport};
+	const Day48Map first =
+		client.archived_day4_8_map(5, May / 14 / 2026, Day48Cycle::Daily).value();
+	const Day48Map next = client.archived_day4_8_map(4, May / 15 / 2026, Day48Cycle::Daily).value();
+	EXPECT_EQ(transport->requests.front(), "https://www.spc.noaa.gov/products/exper/day4-8/"
+										   "archive/2026/day5prob_20260514.nolyr.geojson");
+	const LonLat wichita{-97.34, 37.69};
+	const Day48Comparison change = first.compare_at(wichita, next).value();
+	EXPECT_EQ(change.earlier, 0.15);
+	EXPECT_EQ(change.later, 0.30);
+	EXPECT_TRUE(next.quiet_reason().empty());
+	const Day48Map other = parse_day4_8_map(read_fixture("day4prob.nolyr.geojson"), 4).value();
+	EXPECT_EQ(outcome_of([&] { return first.compare_at(wichita, other); }),
+			  ErrorCode::InvalidRequest);
+	EXPECT_FALSE(next.compare_at(wichita, first));
+	EXPECT_FALSE(first.compare_at(wichita, first));
+	EXPECT_FALSE(first.compare_at({0, 91}, next));
+}
+
+TEST(Day48Map, SelectsTheArchiveSlotWithoutSubstitutingOtherIssues) {
+	using namespace std::chrono;
+	constexpr year_month_day date = December / 2 / 2026;
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	detail::Json update = detail::parse_root_or_throw(kQuietDay4);
+	update["features"][0]["properties"]["ISSUE"] = "202612022142";
+	update["features"][0]["properties"]["LABEL"] = "Predictability Too Low";
+	const HttpResponse morning{200, std::string{kQuietDay4}, {}};
+	const HttpResponse evening{200, glz::write_json(update).value(), {}};
+	transport->responses = {morning, evening, {404, "", {}}, morning, evening, morning};
+	const StaticFeedClient client{transport};
+	const auto fetch = [&](Day48Cycle cycle) { return client.archived_day4_8_map(4, date, cycle); };
+	EXPECT_FALSE(client.archived_day4_8_map(9, date, Day48Cycle::Daily));
+	EXPECT_FALSE(client.archived_day4_8_map(4, February / 29 / 2026, Day48Cycle::Daily));
+	EXPECT_EQ(outcome_of([&] { return fetch(static_cast<Day48Cycle>(123)); }),
+			  ErrorCode::InvalidRequest);
+	EXPECT_TRUE(transport->requests.empty());
+	const Day48Map initial = fetch(Day48Cycle::Initial1000).value();
+	const Day48Map later = fetch(Day48Cycle::Update2130).value();
+	EXPECT_EQ(later.quiet_reason(), "Predictability Too Low");
+	const Day48Comparison quiet = initial.compare_at({0, 0}, later).value();
+	EXPECT_FALSE(quiet.earlier);
+	EXPECT_FALSE(quiet.later);
+	EXPECT_EQ(outcome_of([&] { return fetch(Day48Cycle::Initial0900); }), ErrorCode::NotFound);
+	const std::string base =
+		"https://www.spc.noaa.gov/products/outlook/archive/2026/day4otlk_20261202_";
+	EXPECT_EQ(transport->requests, (std::vector<std::string>{base + "1000_prob.nolyr.geojson",
+															 base + "2130_prob.nolyr.geojson",
+															 base + "0900_prob.nolyr.geojson"}));
+	EXPECT_EQ(outcome_of([&] { return fetch(Day48Cycle::Update2130); }), ErrorCode::ParseError);
+	EXPECT_EQ(outcome_of([&] { return fetch(Day48Cycle::Initial1000); }), ErrorCode::ParseError);
+	EXPECT_EQ(outcome_of([&] {
+				  return client.archived_day4_8_map(4, December / 3 / 2026, Day48Cycle::Daily);
+			  }),
+			  ErrorCode::ParseError);
 }
 
 TEST(Day48Map, ReturnsHighestDrawnProbabilityExcludingHolesButKeepingIslands) {

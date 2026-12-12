@@ -20,6 +20,7 @@
 #include "spc/models/storm_report.hpp"
 #include "spc/models/watch.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -28,10 +29,17 @@
 
 namespace spc {
 
+/// SPC archive filenames use scheduled UTC cycles, not the actual issue minute.
+enum class Day48Cycle : std::uint16_t {
+	Daily,				///< Original, undivided daily archive.
+	Initial0900 = 900,	///< Initial outlook in daylight saving time.
+	Initial1000 = 1000, ///< Initial outlook in standard time.
+	Update2130 = 2130,	///< Afternoon update.
+};
+
 /// SPC's static GeoJSON files on www.spc.noaa.gov.
 ///
-/// When SPC has not issued a product the file is missing, and methods return
-/// `ErrorCode::FeedUnavailable` (see `Error::is_feed_unavailable()`).
+/// A missing live product returns `FeedUnavailable`; a missing archive returns `NotFound`.
 class StaticFeedClient {
 public:
 	/// Send requests through a new HttpClient built from `config`.
@@ -70,6 +78,13 @@ public:
 	/// Preserves forecast times even when no contours were drawn.
 	/// Use `parse_day4_8_map` for saved files.
 	[[nodiscard]] Result<Day48Map> day4_8_map(std::int32_t day) const;
+
+	/// Fetch one historical file by UTC issue date, never falling back to live data.
+	/// Checks the date and forecast period, not age. For timed files, ISSUE must be
+	/// before 12Z for an initial outlook or at/after 12Z for an update. The header
+	/// alone cannot distinguish the two morning schedules.
+	[[nodiscard]] Result<Day48Map>
+	archived_day4_8_map(std::int32_t day, std::chrono::year_month_day date, Day48Cycle cycle) const;
 
 private:
 	struct Impl;
