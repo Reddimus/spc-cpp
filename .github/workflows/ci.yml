@@ -277,6 +277,9 @@ jobs:
   consumer-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      starter: ${{ steps.starters.outputs.starter }}
+      preview: ${{ steps.starters.outputs.preview }}
     steps:
       - *checkout
       - name: Install dependencies
@@ -291,6 +294,17 @@ jobs:
           ./tools/test_consumers.sh
         env: *preview
       - *upload-preview
+      - name: Hash the two source projects independently of Pages
+        if: github.event_name == 'push'
+        id: starters
+        run: |
+          ref="refs/tags/v$(jq -r '.versions[0].version' versions/s-/spc-cpp.json)"
+          git fetch --quiet --no-tags --depth 1 origin "$ref:$ref"
+          python3 tools/package_starter.py
+          cd build-docs/html
+          for name in starter preview; do
+            echo "$name=$(sha256sum "spc-$name.zip" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
 
   attest-previews:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -307,15 +321,35 @@ jobs:
           pattern: spc-cpp-*
           merge-multiple: true
           skip-decompress: true
-      - name: Check all five archives belong to one build
+      - name: Check the build identity before assigning public download names
+        env:
+          STARTER: ${{ needs.consumer-smoke.outputs.starter }}
+          PREVIEW: ${{ needs.consumer-smoke.outputs.preview }}
         run: |
           files=(spc-cpp-*)
           test "${#files[@]}" -eq 5
           base=${files[0]%%-preview.g*}
           [[ $base =~ ^spc-cpp-[0-9]+\.[0-9]+\.[0-9]+$ ]]
           base="$base-preview.g$GITHUB_SHA"
-          sha256sum "$base"-Linux-{x86_64,aarch64}.tar.gz "$base-macos-universal.tar.gz" \
-            "$base"-Windows-{x86_64,aarch64}.zip > SHA256SUMS
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+          mkdir public
+          for platform in Linux-{x86_64,aarch64}.tar.gz macos-universal.tar.gz Windows-{x86_64,aarch64}.zip; do
+            mv "$base-$platform" "public/spc-preview-$platform"
+          done
+          cd public
+          sha256sum spc-preview-* > ../SHA256SUMS
+          [[ $STARTER =~ ^[0-9a-f]{64}$ && $PREVIEW =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  spc-starter.zip\n%s  spc-preview.zip\n' "$STARTER" "$PREVIEW" >> ../SHA256SUMS
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: SHA256SUMS
+      - run: cp "$BUNDLE" public/spc-provenance.jsonl
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-downloads
+          path: public
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

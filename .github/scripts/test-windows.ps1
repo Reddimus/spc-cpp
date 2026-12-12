@@ -30,11 +30,9 @@ if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$' -or $tag.Split('-')[0] 
 }
 cmake -S . -B portable @toolchain "-DVCPKG_TARGET_TRIPLET=$triplet-static" `
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DSPC_BUILD_TESTS=OFF `
-    "-DSPC_PREVIEW_SHA=$preview" "-DSPC_BUILD_EXAMPLES:BOOL=$([bool]$preview)" `
+    "-DSPC_PREVIEW_SHA=$preview" -DSPC_BUILD_EXAMPLES=ON `
     -DSPC_BUILD_CLI=ON -DSPC_WARNINGS_AS_ERRORS=ON
-$targets = @('spc-outlook')
-if ($preview) { $targets += 'example_static_feed' }
-cmake --build portable --config Release --parallel 4 --target @targets
+cmake --build portable --config Release --parallel 4 --target spc-outlook example_static_feed
 
 $name = "spc-cpp-$($tag.Substring(1))-Windows-$cpu"
 $stage = "$PWD/build/$name"
@@ -43,10 +41,8 @@ Copy-Item vcpkg.json $stage
 Copy-Item tests/fixtures/arcgis_day2_categorical.geojson "$stage/sample.geojson"
 New-Item -ItemType Directory -Path "$stage/bin" | Out-Null
 Copy-Item portable/Release/spc-outlook.exe "$stage/bin"
-if ($preview) {
-    Copy-Item portable/examples/Release/example_static_feed.exe "$stage/bin/spc-static-feed.exe"
-    Copy-Item tests/fixtures/day4prob.nolyr.geojson "$stage/day4.geojson"
-}
+Copy-Item portable/examples/Release/example_static_feed.exe "$stage/bin/spc-static-feed.exe"
+Copy-Item tests/fixtures/day4prob.nolyr.geojson "$stage/day4.geojson"
 foreach ($port in 'curl', 'zlib') {
     Copy-Item "portable/vcpkg_installed/$triplet-static/share/$port/copyright" "$stage/share/licenses/spc-cpp/$port-LICENSE"
 }
@@ -70,13 +66,11 @@ foreach ($binary in Get-ChildItem "$prefix/bin/*.exe") {
         throw "Expected a standalone $cpu $binary. Imports: $dlls"
     }
 }
-if ($preview) {
-    $feed = "$prefix/bin/spc-static-feed.exe"
-    if ([string](& $feed --version) -cne $buildVersion) { throw 'Preview version mismatch' }
-    [string]$day4 = & $feed "$prefix/day4.geojson"
-    if ($day4 -cne 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa') {
-        throw "Unexpected Day 4 result: $day4"
-    }
+$feed = "$prefix/bin/spc-static-feed.exe"
+if ([string](& $feed --version) -cne $buildVersion) { throw 'SDK version mismatch' }
+[string]$day4 = & $feed "$prefix/day4.geojson"
+if ($day4 -cne 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa') {
+    throw "Unexpected Day 4 result: $day4"
 }
 $cli = "$prefix/bin/spc-outlook.exe"
 $sample = & $cli -97.34 37.69 --file "$prefix/sample.geojson"
