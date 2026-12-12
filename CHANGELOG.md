@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.22] - 2026-12-11
+
 ### Added
 
 - `spc-outlook --guide` prompts for a saved map or NOAA day and coordinates,
