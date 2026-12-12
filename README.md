@@ -48,7 +48,7 @@ For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and 
 
 ## Quick start
 
-Save this as `main.cpp` to check Wichita against the live Day 1 map:
+Check Wichita against the live Day 1 map. [Download the vcpkg starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) and follow the [build steps](#vcpkg), or save this as `main.cpp`:
 
 ```cpp
 #include "spc/spc.hpp"
@@ -164,29 +164,18 @@ cmake --build build --parallel
 
 ### vcpkg
 
-To build the SDK and its dependencies with your own compiler, use the project's Git registry. Save this `vcpkg.json` next to `CMakeLists.txt`. Replace `COMMIT` with the first field from `git ls-remote https://github.com/Reddimus/spc-cpp.git refs/heads/main`. Keep that commit pinned until you want to update.
+The [starter ZIP](https://reddimus.github.io/spc-cpp/spc-starter.zip) includes the published SDK's quick start, a CMake preset and a manifest that pins both the project Git registry and the built-in dependencies. CMake builds the SDK and libcurl with your compiler.
 
-```json
-{
-  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
-  "dependencies": ["spc-cpp"],
-  "vcpkg-configuration": {
-    "registries": [{
-      "kind": "git",
-      "repository": "https://github.com/Reddimus/spc-cpp.git",
-      "baseline": "COMMIT",
-      "packages": ["spc-cpp"]
-    }]
-  }
-}
-```
-
-Replace `<vcpkg>` with your vcpkg checkout. Use a fresh build directory without `CMAKE_PREFIX_PATH`:
+Set `VCPKG_ROOT` to your [vcpkg installation](https://learn.microsoft.com/vcpkg/get_started/get-started) and use CMake 3.28+. Extract to a path without spaces (OpenSSL builds can fail otherwise). In `spc-starter`, run:
 
 ```bash
-cmake -S . -B build-vcpkg "-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
-cmake --build build-vcpkg --config Release
+cmake --preset vcpkg
+cmake --build build --config Release
 ```
+
+Run `./build/myapp` or `./build/Release/myapp.exe` with Visual Studio. No prebuilt SDK or `CMAKE_PREFIX_PATH` is needed.
+
+**Existing project?** Save [vcpkg.json](https://reddimus.github.io/spc-cpp/vcpkg.json) beside `CMakeLists.txt` or merge its `spc-cpp` dependency and registry into your manifest. Configure with the vcpkg toolchain and use the same `find_package` call as above. Keep the pins in version control until you choose to update.
 
 ### From source
 
