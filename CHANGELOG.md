@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Install the prebuilt macOS command and C++ SDK with Homebrew from this repository.
+
 ## [0.4.20] - 2026-12-11
 
 ### Added
