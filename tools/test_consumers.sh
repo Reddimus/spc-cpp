@@ -82,6 +82,8 @@ guided=$(printf 'file\n%s\n181\n-97.34\n37.69\n' "$prefix/sample.geojson" | "$cl
 grep -Fx 'Issued: 2026-05-17 06:00Z' <<<"$guided"
 grep -Fx 'Highest match: Enhanced risk (ENH)' <<<"$guided"
 grep -Fx 'Matches: ENH' <<<"$guided"
+corrected=$(printf 'file\n%s\n-97.34\n37.69\n%s\n' "$readme" "$prefix/sample.geojson" | "$cli" --guide)
+grep -Fx 'Matches: ENH' <<<"$corrected"
 status=0
 "$cli" --guide </dev/null 2>"$scratch_dir/error" || status=$?
 [[ $status == 2 ]] && grep -q 'Cancelled' "$scratch_dir/error" || exit 1

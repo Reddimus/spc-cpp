@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `spc-outlook --guide` keeps your coordinates while you correct a file path,
+  retry a download or inspect a saved map. It shows the time since issue when
+  known. A saved result after a failed download stays labeled and exits `1`.
+
 ### Changed
 
 - Source builds and FetchContent now work with CMake 3.28, included in Ubuntu

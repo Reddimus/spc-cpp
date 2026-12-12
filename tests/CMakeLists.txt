@@ -1,8 +1,10 @@
 find_package(Threads REQUIRED)
 
 add_executable(spc_tests
+    ../src/cli.cpp
     test_arcgis.cpp
     test_categorical_map.cpp
+    test_cli.cpp
     test_client.cpp
     test_geometry.cpp
     test_golden.cpp
