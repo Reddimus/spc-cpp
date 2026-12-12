@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.24] - 2026-12-11
+
 ### Added
 
 - Native ARM64 downloads for Ubuntu 24.04 and Windows include the C++ SDK,
