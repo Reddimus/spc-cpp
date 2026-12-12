@@ -8,9 +8,8 @@ Thanks for helping improve `spc-cpp`! Please report security vulnerabilities pri
 git clone https://github.com/Reddimus/spc-cpp.git
 cd spc-cpp
 
-# Ubuntu 24.04 (CMake 3.31+ is required)
-sudo apt install build-essential clang-format libcurl4-openssl-dev libssl-dev
-sudo snap install cmake --classic
+# Ubuntu 24.04
+sudo apt install build-essential cmake clang-format libcurl4-openssl-dev libssl-dev
 
 # macOS (Xcode command-line tools provide Apple Clang and libcurl)
 # CI formats with clang-format 18; open a new shell after ensurepath.
@@ -68,8 +67,7 @@ make tidy
 docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -c '
   apt-get update && apt-get install -y --no-install-recommends build-essential \
     ca-certificates clang-18 clang-tidy-18 libc++-18-dev libc++abi-18-dev \
-    libcurl4-openssl-dev python3-pip &&
-  pip3 install --break-system-packages "cmake==3.31.*" &&
+    libcurl4-openssl-dev cmake &&
   make tidy TIDY_DIR=/tmp/tidy CMAKE_ARGS="-DCMAKE_CXX_COMPILER=clang++-18 \
     -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DSPC_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-18"'
 ```

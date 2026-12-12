@@ -160,7 +160,7 @@ cmake --build build --parallel
 
 ### From source
 
-Glaze requires CMake 3.31+ (`sudo snap install cmake --classic` on Ubuntu 24.04). To build with your project, replace the `find_package` line with this block and omit `-DCMAKE_PREFIX_PATH`:
+The current checkout builds with CMake 3.28+ (`sudo apt install cmake` on Ubuntu 24.04). The v0.4.22 tag below still needs 3.31+. To build with your project, replace the `find_package` line with this block and omit `-DCMAKE_PREFIX_PATH`:
 
 ```cmake
 include(FetchContent)

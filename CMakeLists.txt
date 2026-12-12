@@ -1,5 +1,4 @@
-# Glaze needs 3.31.
-cmake_minimum_required(VERSION 3.31)
+cmake_minimum_required(VERSION 3.28...3.31)
 
 # Reconfigure incremental builds when the header changes the project version.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -112,17 +111,30 @@ include(FetchContent)
 
 # Glaze reads SPC's loosely shaped JSON. It is a private build dependency: no
 # installed header includes it.
-FetchContent_Declare(
-    glaze
-    URL https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz
-    URL_HASH SHA256=55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
-)
-FetchContent_MakeAvailable(glaze)
-# Glaze's headers are system headers wherever it is linked, so its warnings
-# never reach -Werror or clang-tidy. An installed (imported) Glaze already is.
-get_target_property(SPC_GLAZE_TARGET glaze::glaze ALIASED_TARGET)
-if(SPC_GLAZE_TARGET)
-    set_property(TARGET ${SPC_GLAZE_TARGET} PROPERTY SYSTEM TRUE)
+if(NOT TARGET glaze::glaze)
+    if(CMAKE_VERSION VERSION_LESS 3.31)
+        set(spc_glaze_options SOURCE_SUBDIR include)
+    else()
+        set(spc_glaze_options SYSTEM)
+    endif()
+    FetchContent_Declare(
+        glaze
+        URL https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz
+        URL_HASH SHA256=55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
+        ${spc_glaze_options}
+    )
+    FetchContent_MakeAvailable(glaze)
+endif()
+if(CMAKE_VERSION VERSION_LESS 3.31 AND NOT TARGET glaze::glaze)
+    add_library(glaze::glaze INTERFACE IMPORTED GLOBAL)
+    target_include_directories(glaze::glaze SYSTEM INTERFACE "${glaze_SOURCE_DIR}/include")
+    target_compile_features(glaze::glaze INTERFACE cxx_std_23)
+    if(MSVC)
+        target_compile_options(glaze::glaze INTERFACE
+            "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor;/permissive-;/Zc:lambda>")
+    else()
+        target_compile_options(glaze::glaze INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wno-missing-braces>)
+    endif()
 endif()
 
 add_subdirectory(src)

@@ -7,9 +7,7 @@ on:
   workflow_dispatch:
 
 # Jobs build third-party code fetched at configure time, so none of them gets a
-# writable token, and checkouts don't leave theirs in .git/config. They use the
-# runner image's CMake; Ubuntu's packaged 3.28 is older than the 3.31 Glaze
-# requires.
+# writable token, and checkouts don't leave theirs in .git/config.
 permissions:
   contents: read
 
@@ -257,7 +255,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential libcurl4-openssl-dev
-      - run: ./tools/test_consumers.sh
+            build-essential cmake libcurl4-openssl-dev
+      - name: Test both consumer paths with Ubuntu's CMake 3.28
+        run: |
+          export PATH="/usr/bin:$PATH"
+          cmake --version | grep -F 'cmake version 3.28.'
+          ./tools/test_consumers.sh
         env:
           SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
