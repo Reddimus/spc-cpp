@@ -7,7 +7,8 @@ Day 1 categorical and tornado outlooks, and active mesoscale discussions, from
 NOAA's ArcGIS services.
 
 @example static_feed.cpp
-Fetch live Day 1 and Day 4-8 outlooks, or pass a saved Day 4 GeoJSON file to check Tulsa offline.
+Fetch live outlooks, pass a saved Day 4 file to check Tulsa offline, or use `--compare`
+to fetch two archived forecasts for the same period in Wichita.
 
 @example fire_weather.cpp
 Fire-weather outlooks for days 1 to 3.

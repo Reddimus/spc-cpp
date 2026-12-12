@@ -126,7 +126,7 @@ flowchart LR
 | Probabilistic outlook, days 1-3 | `ArcGISClient::query_probabilistic(day, hazard)` |
 | Conditional intensity, days 1-3 | `ArcGISClient::query_conditional_intensity(day, hazard)` |
 | Severe outlook, days 4-8 | `ArcGISClient::query_day4_8(day)` |
-| Severe probability at a point, days 4-8 (main) | `StaticFeedClient::day4_8_map(day)` |
+| Severe probability at a point, days 4-8 (main) | `StaticFeedClient::day4_8_map(day)` or `archived_day4_8_map(day, date, cycle)` |
 | Fire weather, days 1-8 | `ArcGISClient::query_fire_weather(day)` |
 | Active mesoscale discussions | `ArcGISClient::query_active_md()` |
 | Any ArcGIS layer as raw JSON | `ArcGISClient::query_layer(service, layer_id, params)` |
@@ -146,7 +146,14 @@ Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Appl
 Choose a project, check its [SHA-256](https://reddimus.github.io/spc-cpp/starters.sha256), then extract it and enter its folder. Both use CMake 3.28+ without Git or [vcpkg](#vcpkg).
 
 - [Stable starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) (`spc-starter`): build the Day 1 quick start with the pinned release.
-- [Source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip) (`spc-preview`): try Day 4–8 maps with the bundled `main` snapshot, not a signed release. Keep `spc-<commit>.tar` beside `spc.cmake`. To run offline after building, append `day4.geojson` to the **run** command. The May 16, 2026 sample prints `15% contour over Tulsa`. With no arguments, the example fetches live outlooks.
+- [Source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip) (`spc-preview`): try Day 4–8 maps with the bundled `main` snapshot, not a signed release. Keep `spc-<commit>.tar` beside `spc.cmake`.
+
+The preview checks Wichita on Days 1–8 by default. The live maps can come from different issues. Append one argument to the preview's **run** command for a historical example:
+
+| Argument | What you'll see |
+| --- | --- |
+| `day4.geojson` (offline) | `15% contour over Tulsa` in the saved May 16, 2026 outlook. |
+| `--compare` (online) | Wichita moved from the 15% contour on Day 5 to 30% on Day 4. Both archived forecasts cover May 18–19, 2026, noon to noon UTC. |
 
 **macOS and Linux:** Use system libcurl (built into macOS; install `libcurl4-openssl-dev` on Ubuntu).
 
@@ -231,7 +238,8 @@ cmake --install build --prefix /your/prefix
 Both point maps exclude holes and reject invalid coordinates. Exact polygon edges can go either way.
 
 - **Days 1–3:** `query_categorical_map`, `StaticFeedClient::day_categorical_map` and `spc::parse_categorical_map(body)` return `Result<CategoricalMap>`. `validity_at(time)` checks the UTC period, not whether a newer map exists.
-- **Days 4–8 (main):** [Fetch a map](examples/static_feed.cpp) or use `spc::parse_day4_8_map(body, day)` for saved SPC GeoJSON. `probability_at({lon, lat})` returns the highest matching contour (`0.15` means 15%). A successful `nullopt` means no contour covers that point, not zero risk. Even an empty map has issue and forecast times.
+- **Days 4–8 (main):** [Fetch a map](examples/static_feed.cpp) or use `spc::parse_day4_8_map(body, day)` for saved SPC GeoJSON. `probability_at({lon, lat})` returns the highest matching contour (`0.15` means 15%). A successful `nullopt` means no contour covers that point, not zero risk. On empty maps, `quiet_reason()` distinguishes low potential from low predictability when SPC supplies the label.
+- **Compare updates (main):** Request the UTC issue date and `Day48Cycle` (`Daily` for the original archive, `Initial0900`, `Initial1000` or `Update2130` for timed files). `first.compare_at(point, update)` requires a later issue covering the same 12Z-to-12Z period. A missing file never falls back to a live forecast.
 
 If a refresh fails, report the error. If you show a previous map, mark it as saved and show `issued_at()` and `valid_until()` when available. Never turn an error into `none`.
 
@@ -247,7 +255,7 @@ flowchart LR
     Req["Client Call"] --> Net{"Transport / HTTP Result"}
     Net -- "Timeout, 429, 5xx" --> Retry["Automatic Retry with Backoff"]
     Retry -- "Exhausted" --> Err1["NetworkError / RateLimited / ServerError"]
-    Net -- "404 on static feed" --> Unavail["FeedUnavailable (no active product)"]
+    Net -- "404 on live static feed" --> Unavail["FeedUnavailable (no active product)"]
     Net -- "Bad input, bad URL, over limit" --> Inv["InvalidRequest"]
     Net -- "Malformed JSON or geometry" --> Parse["ParseError"]
 ```
@@ -258,7 +266,7 @@ flowchart LR
 | `RateLimited` | HTTP 429/503 after retries, or `ArchiveClient` wait limit (> 5 s) exceeded. |
 | `ServerError` | HTTP 5xx (other than 503), redirect loop, or non-converging ArcGIS paging. |
 | `InvalidRequest` | Invalid arguments, non-HTTP(S) URL, blocked HTTPS-to-HTTP redirect, HTTP 400, ArcGIS error, or payload > 64 MiB. |
-| `NotFound` | Retired URL or ArcGIS service path. |
+| `NotFound` | Missing archive file, retired URL or ArcGIS service path. |
 | `FeedUnavailable` | `StaticFeedClient` only: SPC has not issued this product yet (normal outside active windows). |
 | `ParseError` | Invalid JSON or geometry, stale or incomplete static Day 4-8 outlook, or allocation failure. |
 | `Unknown` | Any other HTTP status (in `Error::http_status`), such as 422 on a bad `ArchiveClient` timestamp. |

@@ -318,10 +318,9 @@ struct StaticFeedClient::Impl {
 	explicit Impl(std::shared_ptr<HttpTransport> transport)
 		: http(usable_transport(std::move(transport))) {}
 
-	/// GET `url`; a 404 means SPC has not issued the product.
-	[[nodiscard]] Result<std::string> fetch(const std::string& url) const {
-		return body_or_error(with_retry([&] { return http->get(url); }, retry),
-							 Feed404::NoActiveOutlook);
+	[[nodiscard]] Result<std::string> fetch(const std::string& url,
+											Feed404 missing = Feed404::NoActiveOutlook) const {
+		return body_or_error(with_retry([&] { return http->get(url); }, retry), missing);
 	}
 
 	[[nodiscard]] Result<std::string> extended(std::int32_t day) const {
@@ -402,6 +401,45 @@ Result<Day48Map> StaticFeedClient::day4_8_map(std::int32_t day) const try {
 		using namespace std::chrono;
 		return detail::MapReader::extended(root, day, floor<seconds>(system_clock::now()));
 	});
+} catch (const std::exception&) {
+	return std::unexpected(current_failure());
+}
+
+Result<Day48Map> StaticFeedClient::archived_day4_8_map(std::int32_t day,
+													   std::chrono::year_month_day date,
+													   Day48Cycle cycle) const try {
+	using namespace std::chrono;
+	const int year = static_cast<int>(date.year());
+	if (day < 4 || day > 8 || !date.ok() || year < 1 || year > 9999 ||
+		(cycle != Day48Cycle::Daily && cycle != Day48Cycle::Initial0900 &&
+		 cycle != Day48Cycle::Initial1000 && cycle != Day48Cycle::Update2130)) {
+		return std::unexpected(
+			Error::invalid_request("Invalid Day 4-8 archive day, date or cycle"));
+	}
+	const std::string stamp =
+		std::format("{:04}{:02}{:02}", year, static_cast<unsigned>(date.month()),
+					static_cast<unsigned>(date.day()));
+	const std::string url =
+		cycle == Day48Cycle::Daily
+			? std::format("https://www.spc.noaa.gov/products/exper/day4-8/archive/{:04}/"
+						  "day{}prob_{}.nolyr.geojson",
+						  year, day, stamp)
+			: std::format("{}archive/{:04}/day{}otlk_{}_{:04}_prob.nolyr.geojson",
+						  kStaticOutlookBase, year, day, stamp, std::to_underlying(cycle));
+	Result<Day48Map> map =
+		built_from(impl_->fetch(url, Feed404::NotFound), [day](const Json& root) {
+			return detail::MapReader::extended(root, day, std::nullopt);
+		});
+	if (!map) {
+		return map;
+	}
+	const bool afternoon = map->issued_at() >= sys_days{date} + 12h;
+	if (floor<days>(map->issued_at()) != sys_days{date} ||
+		(cycle != Day48Cycle::Daily && afternoon != (cycle == Day48Cycle::Update2130))) {
+		return std::unexpected(
+			Error::parse("Day 4-8 archive issue does not match the requested cycle"));
+	}
+	return map;
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }

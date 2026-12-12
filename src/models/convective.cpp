@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -49,7 +50,7 @@ Day48OutlookPayload parse_day4_8(std::string_view body, std::int32_t day) {
 namespace detail {
 
 template <class AddBand>
-std::pair<std::chrono::sys_seconds, std::chrono::sys_seconds>
+std::tuple<std::chrono::sys_seconds, std::chrono::sys_seconds, std::string_view>
 read_day4_8(const Json& root, std::int32_t day, std::optional<std::chrono::sys_seconds> now,
 			const AddBand& add_band) {
 	using namespace std::chrono;
@@ -92,6 +93,12 @@ read_day4_8(const Json& root, std::int32_t day, std::optional<std::chrono::sys_s
 				!parts->is_array() || !parts->get_array().empty()) {
 				throw std::runtime_error("Invalid quiet Day 4-8 outlook");
 			}
+			const std::string label = first_string(*fields, {"LABEL", "label"});
+			for (const std::string_view reason : {"Potential Too Low", "Predictability Too Low"}) {
+				if (label == reason) {
+					return {*cycle, start, reason};
+				}
+			}
 			break;
 		}
 		add_band(*fields, *geometry, probability);
@@ -99,7 +106,7 @@ read_day4_8(const Json& root, std::int32_t day, std::optional<std::chrono::sys_s
 	if (!cycle) {
 		throw std::runtime_error("Missing Day 4-8 forecast");
 	}
-	return {*cycle, start};
+	return {*cycle, start, std::string_view{}};
 }
 
 Day48OutlookPayload current_day4_8(const Json& root, std::int32_t day,
@@ -132,7 +139,7 @@ Day48Map MapReader::extended(const Json& root, std::int32_t day,
 		append_areas(band.areas, geometry);
 		map.bands_.push_back(std::move(band));
 	};
-	std::tie(map.issued_, map.start_) = read_day4_8(root, day, now, add);
+	std::tie(map.issued_, map.start_, map.reason_) = read_day4_8(root, day, now, add);
 	return map;
 }
 
