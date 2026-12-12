@@ -7,7 +7,7 @@
 
 Check a location against a NOAA Storm Prediction Center (SPC) outlook from the terminal or C++23. No API key required. These maps are saved examples, not live warnings. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/).
 
-[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.24 reference](https://reddimus.github.io/spc-cpp/v0.4.24/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.25 reference](https://reddimus.github.io/spc-cpp/v0.4.25/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
@@ -28,13 +28,19 @@ brew install reddimus/spc-cpp/spc-cpp
 spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.geojson"
 ```
 
-**Direct download:** Replace `FILENAME` with the download's name. Compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/SHA256SUMS), then extract the whole archive.
+**Direct download (v0.4.25):** Choose your platform. Replace `FILENAME` with the archive name and compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/SHA256SUMS).
 
-- **Windows:** [x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Windows-x86_64.zip) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Windows-aarch64.zip). The command needs no Visual C++ Redistributable. In PowerShell: `(Get-FileHash FILENAME).Hash`.
-- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
-- **Ubuntu 24.04:** [x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Linux-x86_64.tar.gz) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
+- **Windows:** [x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Windows-x86_64.zip) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Windows-aarch64.zip). The included commands run without the Visual C++ Redistributable. In PowerShell: `(Get-FileHash FILENAME).Hash`.
+- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
+- **Ubuntu 24.04:** [x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Linux-x86_64.tar.gz) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
 
-In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.69 --file sample.geojson` in PowerShell, or on macOS and Linux:
+To verify the build with GitHub CLI, save [provenance.jsonl](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/provenance.jsonl) beside the archive. No GitHub login required. Replace `COMMIT` with the full commit ID of the [signed tag](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.25). Check that the printed hash **for your filename** matches your file before extracting it.
+
+```bash
+gh attestation verify FILENAME -R Reddimus/spc-cpp --bundle provenance.jsonl --source-ref refs/tags/v0.4.25 --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/release.yml --format json --jq '.[].verificationResult.statement.subject[] | [.digest.sha256,.name] | @tsv'
+```
+
+Extract the whole archive. In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.69 --file sample.geojson` in PowerShell, or on macOS and Linux:
 
 ```bash
 bin/spc-outlook -97.34 37.69 --file sample.geojson
@@ -46,7 +52,7 @@ For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and 
 
 **If a download fails or the outlook has expired**, type `retry` in the guide to try the same day again, or `file` to inspect a saved map at the same location. Choosing `file` at this prompt still exits `1` because a saved map cannot confirm current conditions. The guide shows the issue time and age when available. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
 
-**Want Days 4–8 without compiling or signing in?** The [prebuilt previews](#starter-zip) include `spc-static-feed` and a saved Day 4 map.
+**Try Day 4 offline:** In the same folder, run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell). The saved map shows a 15% contour over Tulsa. Replace the filename with `--compare` to compare two archived Wichita forecasts online.
 
 ## Quick start
 
@@ -128,7 +134,7 @@ flowchart LR
 | Probabilistic outlook, days 1-3 | `ArcGISClient::query_probabilistic(day, hazard)` |
 | Conditional intensity, days 1-3 | `ArcGISClient::query_conditional_intensity(day, hazard)` |
 | Severe outlook, days 4-8 | `ArcGISClient::query_day4_8(day)` |
-| Severe probability at a point, days 4-8 (main) | `StaticFeedClient::day4_8_map(day)` or `archived_day4_8_map(day, date, cycle)` |
+| Severe probability at a point, days 4-8 | `StaticFeedClient::day4_8_map(day)` or `archived_day4_8_map(day, date, cycle)` |
 | Fire weather, days 1-8 | `ArcGISClient::query_fire_weather(day)` |
 | Active mesoscale discussions | `ArcGISClient::query_active_md()` |
 | Any ArcGIS layer as raw JSON | `ArcGISClient::query_layer(service, layer_id, params)` |
@@ -136,7 +142,7 @@ flowchart LR
 | Storm reports between two times | `ArchiveClient::storm_reports(start, end, office)` |
 
 - For [NOAA ArcGIS](https://mapservices.weather.noaa.gov/vector/rest/services/), `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
-- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/). **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. In the [source preview](#starter-zip), `day4_8` and `day4_8_map` check the forecast period and require an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
+- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/). **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. Starting in v0.4.25, `day4_8` and `day4_8_map` check the forecast period and require an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
 - `ArchiveClient` limits requests to the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) to a burst of 2, then 1 per second. Share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
 
 ## Install and build
@@ -158,13 +164,13 @@ Both source ZIPs use CMake 3.28+ without Git or [vcpkg](#vcpkg). After verificat
 | macOS 13.4+ | [Intel and Apple silicon](https://reddimus.github.io/spc-cpp/spc-preview-macos-universal.tar.gz) |
 | Ubuntu 24.04 with `libcurl4t64` and `ca-certificates` | [x86-64](https://reddimus.github.io/spc-cpp/spc-preview-Linux-x86_64.tar.gz) · [ARM64](https://reddimus.github.io/spc-cpp/spc-preview-Linux-aarch64.tar.gz) |
 
-**Verify any of these seven downloads** before running. Check the [filename and SHA-256](https://reddimus.github.io/spc-cpp/downloads.sha256), save [spc-provenance.jsonl](https://reddimus.github.io/spc-cpp/spc-provenance.jsonl) and use GitHub CLI without signing in. Replace `FILENAME` with your download and `COMMIT` with the [deployed commit](https://reddimus.github.io/spc-cpp/preview-commit.txt) you expect from [CI](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess).
+**Verify these seven downloads** with [downloads.sha256](https://reddimus.github.io/spc-cpp/downloads.sha256) and [spc-provenance.jsonl](https://reddimus.github.io/spc-cpp/spc-provenance.jsonl). No GitHub login required. Replace `FILENAME` with your download and `COMMIT` with the [deployed commit](https://reddimus.github.io/spc-cpp/preview-commit.txt) you expect from [CI](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess). Match your file's SHA-256 to the printed row for its exact name.
 
 ```bash
-gh attestation verify FILENAME -R Reddimus/spc-cpp --bundle spc-provenance.jsonl --source-ref refs/heads/main --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/ci.yml
+gh attestation verify FILENAME -R Reddimus/spc-cpp --bundle spc-provenance.jsonl --source-ref refs/heads/main --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/ci.yml --format json --jq '.[].verificationResult.statement.subject[] | [.digest.sha256,.name] | @tsv'
 ```
 
-Extract the prebuilt preview, enter its folder and run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell). Without arguments, `spc-static-feed` and the source preview's `myapp` check Wichita on Days 1–8. The live maps can come from different issues.
+Extract the prebuilt preview and enter its folder. Use `bin/spc-static-feed` (`./bin/spc-static-feed.exe` in PowerShell) or the source preview's `myapp`. Without arguments, both check Wichita on Days 1–8. The live maps can come from different issues.
 
 | Argument | What you'll see |
 | --- | --- |
@@ -190,7 +196,7 @@ cmake --build build-windows --config Release --parallel
 
 ### CMake project
 
-Save `CMakeLists.txt` next to `main.cpp`. The quick start needs 0.4.20 or a later 0.4.x release. Pre-1.0 minor releases can change the API.
+Save `CMakeLists.txt` next to `main.cpp`. The quick start needs 0.4.20 or a later 0.4.x release. For `Day48Map`, request 0.4.25 instead. Pre-1.0 minor releases can change the API.
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -231,7 +237,7 @@ With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake)
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
-    GIT_TAG v0.4.24
+    GIT_TAG v0.4.25
 )
 FetchContent_MakeAvailable(spc_cpp)
 ```
@@ -255,8 +261,8 @@ cmake --install build --prefix /your/prefix
 Both point maps exclude holes and reject invalid coordinates. Exact polygon edges can go either way.
 
 - **Days 1–3:** `query_categorical_map`, `StaticFeedClient::day_categorical_map` and `spc::parse_categorical_map(body)` return `Result<CategoricalMap>`. `validity_at(time)` checks the UTC period, not whether a newer map exists.
-- **Days 4–8 (main):** [Fetch a map](examples/static_feed.cpp) or use `spc::parse_day4_8_map(body, day)` for saved SPC GeoJSON. `probability_at({lon, lat})` returns the highest matching contour (`0.15` means 15%). A successful `nullopt` means no contour covers that point, not zero risk. On empty maps, `quiet_reason()` distinguishes low potential from low predictability when SPC supplies the label.
-- **Compare updates (main):** Request the UTC issue date and `Day48Cycle` (`Daily` for the original archive, `Initial0900`, `Initial1000` or `Update2130` for timed files). `first.compare_at(point, update)` requires a later issue covering the same 12Z-to-12Z period. A missing file never falls back to a live forecast.
+- **Days 4–8:** [Fetch a map](examples/static_feed.cpp) or use `spc::parse_day4_8_map(body, day)` for saved SPC GeoJSON. `probability_at({lon, lat})` returns the highest matching contour (`0.15` means 15%). A successful `nullopt` means no contour covers that point, not zero risk. On empty maps, `quiet_reason()` distinguishes low potential from low predictability when SPC supplies the label.
+- **Compare updates:** Request the UTC issue date and `Day48Cycle` (`Daily`, `Initial0900`, `Initial1000` or `Update2130`). The cycle selects one archive URL, with no live fallback. The issue time distinguishes morning from afternoon, not the two morning schedules. `first.compare_at(point, update)` requires a later issue covering the same 12Z-to-12Z period.
 
 If a refresh fails, report the error. If you show a previous map, mark it as saved and show `issued_at()` and `valid_until()` when available. Never turn an error into `none`.
 
