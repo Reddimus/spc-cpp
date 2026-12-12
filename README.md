@@ -7,7 +7,7 @@
 
 Check a location against a NOAA Storm Prediction Center (SPC) outlook from the terminal or C++23. No API key required. These maps are saved examples, not live warnings. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/).
 
-[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.25 reference](https://reddimus.github.io/spc-cpp/v0.4.25/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [Releases](https://github.com/Reddimus/spc-cpp/releases) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
@@ -28,17 +28,21 @@ brew install reddimus/spc-cpp/spc-cpp
 spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.geojson"
 ```
 
-**Direct download (v0.4.25):** Choose your platform. Replace `FILENAME` with the archive name and compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/SHA256SUMS).
+**Stable downloads:** Select your platform under [latest release → Assets](https://github.com/Reddimus/spc-cpp/releases/latest) and check the archive against `SHA256SUMS`. For Day 4–8 use **v0.4.25 or later**, or the pinned preview below. Earlier releases can return expired static outlooks.
 
-- **Windows:** [x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Windows-x86_64.zip) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Windows-aarch64.zip). The included commands run without the Visual C++ Redistributable. In PowerShell: `(Get-FileHash FILENAME).Hash`.
-- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
-- **Ubuntu 24.04:** [x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Linux-x86_64.tar.gz) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
+**Pinned preview:** These CLI and SDK downloads stay on [commit `0d4f198`](https://github.com/Reddimus/spc-cpp/commit/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a) as `main` advances. They're not a release. No compiler or GitHub login needed.
 
-To verify the build with GitHub CLI, save [provenance.jsonl](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/provenance.jsonl) beside the archive. No GitHub login required. Replace `COMMIT` with the full commit ID of the [signed tag](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.25). Check that the printed hash **for your filename** matches your file before extracting it.
+- **Windows:** [x64](https://reddimus.github.io/spc-cpp/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a/spc-preview-Windows-x86_64.zip) or [ARM64](https://reddimus.github.io/spc-cpp/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a/spc-preview-Windows-aarch64.zip). No Visual C++ Redistributable needed. In PowerShell: `(Get-FileHash FILENAME).Hash`.
+- [macOS 13.4+](https://reddimus.github.io/spc-cpp/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a/spc-preview-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
+- **Ubuntu 24.04:** [x86-64](https://reddimus.github.io/spc-cpp/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a/spc-preview-Linux-x86_64.tar.gz) or [ARM64](https://reddimus.github.io/spc-cpp/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a/spc-preview-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
+
+**Verify before extracting.** Compare the preview hash with the [pinned checksums](docs/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a.sha256). To check provenance, save [spc-provenance.jsonl](https://reddimus.github.io/spc-cpp/previews/0d4f198ab96bba36cbe6df7452eb11c022bc6b3a/spc-provenance.jsonl) beside the archive. With Python 3 and GitHub CLI, run [verify_download.py](tools/verify_download.py) from a trusted checkout. Replace `FILENAME` with the unrenamed file. The check binds its name and hash to the workflow, ref and commit.
 
 ```bash
-gh attestation verify FILENAME -R Reddimus/spc-cpp --bundle provenance.jsonl --source-ref refs/tags/v0.4.25 --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/release.yml --format json --jq '.[].verificationResult.statement.subject[] | [.digest.sha256,.name] | @tsv'
+python3 tools/verify_download.py FILENAME 0d4f198ab96bba36cbe6df7452eb11c022bc6b3a
 ```
+
+For releases starting with v0.4.25, use the release's `provenance.jsonl` instead: `python3 tools/verify_download.py FILENAME COMMIT --tag v0.4.25`. Use the full commit ID of the signed tag and adjust the tag to match.
 
 Extract the whole archive. In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.69 --file sample.geojson` in PowerShell, or on macOS and Linux:
 
@@ -52,7 +56,7 @@ For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and 
 
 **If a download fails or the outlook has expired**, type `retry` in the guide to try the same day again, or `file` to inspect a saved map at the same location. Choosing `file` at this prompt still exits `1` because a saved map cannot confirm current conditions. The guide shows the issue time and age when available. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
 
-**Try Day 4 offline:** In the same folder, run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell). The saved map shows a 15% contour over Tulsa. Replace the filename with `--compare` to compare two archived Wichita forecasts online.
+**Try Day 4 offline** (preview or v0.4.25+): In the same folder, run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell). The saved map shows a 15% contour over Tulsa. Replace the filename with `--compare` to compare two archived Wichita forecasts online.
 
 ## Quick start
 
@@ -164,10 +168,10 @@ Both source ZIPs use CMake 3.28+ without Git or [vcpkg](#vcpkg). After verificat
 | macOS 13.4+ | [Intel and Apple silicon](https://reddimus.github.io/spc-cpp/spc-preview-macos-universal.tar.gz) |
 | Ubuntu 24.04 with `libcurl4t64` and `ca-certificates` | [x86-64](https://reddimus.github.io/spc-cpp/spc-preview-Linux-x86_64.tar.gz) · [ARM64](https://reddimus.github.io/spc-cpp/spc-preview-Linux-aarch64.tar.gz) |
 
-**Verify these seven downloads** with [downloads.sha256](https://reddimus.github.io/spc-cpp/downloads.sha256) and [spc-provenance.jsonl](https://reddimus.github.io/spc-cpp/spc-provenance.jsonl). No GitHub login required. Replace `FILENAME` with your download and `COMMIT` with the [deployed commit](https://reddimus.github.io/spc-cpp/preview-commit.txt) you expect from [CI](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess). Match your file's SHA-256 to the printed row for its exact name.
+**Verify these seven rolling downloads** with [downloads.sha256](https://reddimus.github.io/spc-cpp/downloads.sha256) and the rolling [spc-provenance.jsonl](https://reddimus.github.io/spc-cpp/spc-provenance.jsonl), not the pinned bundle. Use the [deployed commit](https://reddimus.github.io/spc-cpp/preview-commit.txt) you expect from [CI](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess).
 
 ```bash
-gh attestation verify FILENAME -R Reddimus/spc-cpp --bundle spc-provenance.jsonl --source-ref refs/heads/main --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/ci.yml --format json --jq '.[].verificationResult.statement.subject[] | [.digest.sha256,.name] | @tsv'
+python3 tools/verify_download.py FILENAME COMMIT
 ```
 
 Extract the prebuilt preview and enter its folder. Use `bin/spc-static-feed` (`./bin/spc-static-feed.exe` in PowerShell) or the source preview's `myapp`. Without arguments, both check Wichita on Days 1–8. The live maps can come from different issues.
@@ -231,7 +235,11 @@ Run `./build/myapp` or `./build/Release/myapp.exe` with Visual Studio. If the bu
 
 ### From source
 
-With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake) beside `CMakeLists.txt` and replace the `find_package` line with `include(spc.cmake)`. On Windows, add `-DSPC_FETCH_CURL=ON` when configuring to build libcurl too. The file pins the SDK and curl archives by SHA-512. To pin a Git tag instead, use:
+With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake) beside `CMakeLists.txt` and replace `find_package` with `include(spc.cmake)`. On Windows, add `-DSPC_FETCH_CURL=ON` to build libcurl too. The file pins the SDK and curl archives by SHA-512.
+
+For the pinned Day 4–8 preview without Git or Pages, use [spc-preview.cmake](cmake/spc-preview.cmake) and `include(spc-preview.cmake)` instead. It checks the GitHub source archive by SHA-256 and needs an installed libcurl development package.
+
+For a signed tag, use a version listed under [Releases](https://github.com/Reddimus/spc-cpp/releases). If v0.4.25 isn't listed yet, use v0.4.24 for Day 1–3 or the pinned preview for Day 4–8.
 
 ```cmake
 include(FetchContent)

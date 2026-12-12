@@ -92,7 +92,7 @@ jobs:
           path: ${{ runner.temp }}/previews
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
-      - name: Verify the exact seven public downloads against the main build
+      - name: Verify rolling and pinned downloads against their main builds
         id: downloads
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
@@ -102,23 +102,41 @@ jobs:
           cd build-docs/html
           native=(spc-preview-Linux-{x86_64,aarch64}.tar.gz spc-preview-macos-universal.tar.gz
                   spc-preview-Windows-{x86_64,aarch64}.zip)
+          site=https://reddimus.github.io/spc-cpp
+          fetch() {
+            curl -fsS --retry 3 --retry-all-errors --max-time 30 -o "$1" "$site/$1?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          }
+          verify() {
+            sha256sum "${native[@]}" spc-{starter,preview}.zip | sort > downloads.sha256
+            python3 "$GITHUB_WORKSPACE/tools/verify_download.py" spc-preview.zip "$1" --manifest |
+              diff -u downloads.sha256 -
+            echo "$1" > preview-commit.txt
+          }
           for file in "${native[@]}" spc-provenance.jsonl; do
             if [[ $FROM_CI == true ]]; then
               cp "$RUNNER_TEMP/previews/$file" .
             else
-              curl -fsS --retry 3 --retry-all-errors --max-time 30 -o "$file" \
-                "https://reddimus.github.io/spc-cpp/$file?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+              fetch "$file"
             fi
           done
-          sha256sum "${native[@]}" spc-{starter,preview}.zip | sort > downloads.sha256
-          gh attestation verify spc-preview.zip -R "$GITHUB_REPOSITORY" --bundle spc-provenance.jsonl \
-            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --format json \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" |
-            jq -er '.[].verificationResult.statement.subject[] | "\(.digest.sha256)  \(.name)"' |
-            sort | diff -u downloads.sha256 -
-          echo "$GITHUB_SHA" > preview-commit.txt
+          verify "$GITHUB_SHA"
           for cpu in x86_64 aarch64; do
             echo "$cpu=$(sha256sum "spc-preview-Windows-$cpu.zip" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
+          shopt -s nullglob
+          for manifest in "$GITHUB_WORKSPACE"/docs/previews/*.sha256; do
+            pin=$(basename "$manifest" .sha256)
+            mkdir -p "previews/$pin"
+            (
+              cd "previews/$pin"
+              fetch preview-commit.txt
+              if [[ $(<preview-commit.txt) != "$pin" ]]; then site+="/previews/$pin"; fi
+              for file in "${native[@]}" spc-{starter,preview}.zip spc-provenance.jsonl; do
+                fetch "$file"
+              done
+              verify "$pin"
+              diff -u "$manifest" downloads.sha256
+            )
           done
       # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
       # existed are skipped.

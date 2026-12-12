@@ -29,8 +29,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from low predictability when SPC draws no contours.
 - Download a [prebuilt preview](https://reddimus.github.io/spc-cpp/#starter-zip)
   without signing in. The [source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip)
-  builds `spc-static-feed` as `myapp` against the deployed `main` SDK. Verify
-  any preview or starter ZIP with the published attestation bundle.
+  builds `spc-static-feed` as `myapp` against the deployed `main` SDK.
+- Keep the same Day 4–8 preview as `main` advances with pinned archives or
+  `cmake/spc-preview.cmake`. `tools/verify_download.py` checks the filename
+  and digest against the build attestation for a specific commit.
 - Build the C++ starter ZIP without Git or vcpkg. It uses system libcurl on
   macOS and Linux and builds libcurl with Schannel on Windows. Existing
   projects can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
