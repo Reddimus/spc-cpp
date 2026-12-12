@@ -16,7 +16,7 @@ jobs:
   verify:
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-26, windows-2025]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -109,7 +109,8 @@ jobs:
           fi
           cd dist
           base="spc-cpp-${GITHUB_REF_NAME#v}"
-          packages=("$base-Linux-x86_64.tar.gz" "$base-macos-universal.tar.gz" "$base-Windows-x86_64.zip")
+          packages=("$base"-Linux-{x86_64,aarch64}.tar.gz "$base-macos-universal.tar.gz"
+                    "$base"-Windows-{x86_64,aarch64}.zip)
           sha256sum "${packages[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "${prerelease[@]}" \

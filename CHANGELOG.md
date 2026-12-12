@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Native ARM64 downloads for Ubuntu 24.04 and Windows include the C++ SDK,
+  `spc-outlook` and the saved example.
+
+### Changed
+
+- The Windows command now runs without installing the Visual C++ Redistributable
+  or copying DLLs. The C++ SDK still uses the standard dynamic vcpkg triplet.
+
 ## [0.4.23] - 2026-12-11
 
 ### Added
