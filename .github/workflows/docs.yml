@@ -13,13 +13,16 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; runs on main always finish,
-# so deploys happen in order.
+# Keep skipped workflow runs from replacing a pending deployment.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{ github.event_name == 'workflow_run' &&
-    (github.event.workflow_run.event != 'push' || github.event.workflow_run.conclusion != 'success') &&
-    github.run_id || github.ref }}
+    ${{ github.workflow }}-${{ (github.event_name != 'workflow_run' ||
+    (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+     github.event.workflow_run.head_repository.id == github.event.repository.id &&
+     (github.event.workflow_run.path == '.github/workflows/release.yml' ||
+      (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+       github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha))))
+    && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -179,23 +182,27 @@ jobs:
           NATIVE_SHA256: ${{ matrix.os == 'windows-11-arm' && needs.build.outputs.aarch64 || needs.build.outputs.x86_64 }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $zip = "$env:PACKAGE.zip"
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-              tar -xf artifact.tar "./$zip"
-          } else {
-              $url = "$($env:SITE.TrimEnd('/'))/${zip}?run=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          function Get-VerifiedDownload($file, $expected) {
+              $url = "$($env:SITE.TrimEnd('/'))/${file}?run=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
               foreach ($attempt in 1..5) {
                   if ($attempt -gt 1) { Start-Sleep -Seconds 10 }
                   try {
-                      Invoke-WebRequest "$url-$attempt" -OutFile $zip -TimeoutSec 30
+                      Invoke-WebRequest "$url-$attempt" -OutFile $file -TimeoutSec 30
                   } catch {
                       if ($attempt -eq 5) { throw }
                       continue
                   }
-                  if ((Get-FileHash $zip).Hash -eq $env:STARTER_SHA256) { break }
+                  if ((Get-FileHash $file).Hash -eq $expected) { return }
               }
+              throw "$file checksum mismatch"
           }
-          if ((Get-FileHash $zip).Hash -ne $env:STARTER_SHA256) { throw 'Starter ZIP mismatch' }
+          $zip = "$env:PACKAGE.zip"
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+              tar -xf artifact.tar "./$zip"
+              if ((Get-FileHash $zip).Hash -ne $env:STARTER_SHA256) { throw 'Starter ZIP mismatch' }
+          } else {
+              Get-VerifiedDownload $zip $env:STARTER_SHA256
+          }
           Expand-Archive $zip 'Starter Project'
           Set-Location "Starter Project/$env:PACKAGE"
           $env:VCPKG_ROOT = $null
@@ -223,10 +230,9 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
               if ($env:PACKAGE -eq 'spc-preview') {
                   $cpu = if ($platform -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
-                  $url = "$($env:SITE.TrimEnd('/'))/spc-preview-Windows-$cpu.zip?run=$env:GITHUB_RUN_ID"
-                  Invoke-WebRequest $url -OutFile native.zip -TimeoutSec 30
-                  if ((Get-FileHash native.zip).Hash -ne $env:NATIVE_SHA256) { throw 'Native ZIP mismatch' }
-                  Expand-Archive native.zip native
+                  $native = "spc-preview-Windows-$cpu.zip"
+                  Get-VerifiedDownload $native $env:NATIVE_SHA256
+                  Expand-Archive $native native
                   $root = "native/spc-cpp-$version-Windows-$cpu"
                   $feed = "$root/bin/spc-static-feed.exe"
                   if ([string](& $feed "$root/day4.geojson") -cne $sample) { throw 'Native sample mismatch' }
