@@ -6,7 +6,10 @@
 #include <cstdlib>
 #include <string_view>
 
-int main() {
+int main(int argc, char** argv) {
+	if (argc > 1 && spc::version() != argv[1]) {
+		return EXIT_FAILURE;
+	}
 	const spc::ArcGISClient arcgis;
 	const spc::StaticFeedClient feeds;
 	const spc::Result<spc::Day48OutlookPayload> bad_day = arcgis.query_day4_8(3);
@@ -17,7 +20,8 @@ int main() {
 		"properties":{"DN":0,"LABEL":"Potential Too Low","ISSUE":"202605160858",
 		"VALID":"202605231200","EXPIRE":"202605241200"}}]})",
 		8);
-	if (!quiet || !quiet->empty() || quiet->probability_at({-97, 38}).value()) {
+	if (!quiet || quiet->quiet_reason() != "Potential Too Low" || !quiet->empty() ||
+		quiet->probability_at({-97, 38}).value()) {
 		return EXIT_FAILURE;
 	}
 	const spc::CategoricalOutlookPayload parsed = spc::parse_categorical(

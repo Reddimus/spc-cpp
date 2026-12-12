@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Download a prebuilt `main` preview from CI and run `spc-static-feed`
+  without compiling. Both previews identify their commit. Verify native
+  archives and starter ZIPs with `gh attestation verify`.
 - Compare two SPC forecasts for the same period with `archived_day4_8_map`
   and `Day48Map::compare_at`. `quiet_reason()` distinguishes low potential
   from low predictability when SPC draws no contours.

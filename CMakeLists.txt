@@ -139,6 +139,21 @@ endif()
 
 add_subdirectory(src)
 
+set(spc_version_header "${PROJECT_SOURCE_DIR}/include/spc/version.hpp")
+set(spc_build_version "${PROJECT_VERSION}")
+if(NOT "${SPC_PREVIEW_SHA}" STREQUAL "")
+    string(LENGTH "${SPC_PREVIEW_SHA}" sha_length)
+    if(NOT sha_length EQUAL 40 OR NOT SPC_PREVIEW_SHA MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "SPC_PREVIEW_SHA must be a full lowercase Git commit ID")
+    endif()
+    string(APPEND spc_build_version "-preview.g${SPC_PREVIEW_SHA}")
+    file(READ "${spc_version_header}" header)
+    set(spc_version_header "${PROJECT_BINARY_DIR}/preview/spc/version.hpp")
+    file(CONFIGURE OUTPUT "${spc_version_header}"
+        CONTENT "#define SPC_VERSION_STRING \"@spc_build_version@\"\n@header@" @ONLY)
+    target_include_directories(spc_core BEFORE PUBLIC $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/preview>)
+endif()
+
 if(SPC_BUILD_CLI)
     add_executable(spc-outlook src/main.cpp src/cli.cpp)
     target_link_libraries(spc-outlook PRIVATE spc::spc)
@@ -190,7 +205,8 @@ if(SPC_INSTALL)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     )
-    install(DIRECTORY include/spc DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(DIRECTORY include/spc DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} PATTERN version.hpp EXCLUDE)
+    install(FILES "${spc_version_header}" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/spc)
     install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/spc-cpp)
     # The static libraries contain compiled Glaze code, so ship its license.
     # A packaged Glaze, found instead of fetched, ships its own.

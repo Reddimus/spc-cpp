@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Requires a Windows Actions runner' }
+$preview = $env:SPC_PREVIEW_SHA
+if ($preview -and $env:SPC_PACKAGE_TAG) { throw 'A preview cannot be a release package' }
 
 $vcpkg = $env:VCPKG_INSTALLATION_ROOT
 $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
@@ -16,19 +18,23 @@ $platform, $cpu = switch ($env:RUNNER_ARCH) {
 $triplet = "$($platform.ToLowerInvariant())-windows"
 $toolchain = @('-A', $platform, "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake")
 $sdk = $toolchain + "-DVCPKG_TARGET_TRIPLET=$triplet"
-cmake -S . -B build @sdk -DSPC_WARNINGS_AS_ERRORS=ON
+cmake -S . -B build @sdk -DSPC_WARNINGS_AS_ERRORS=ON "-DSPC_PREVIEW_SHA=$preview"
 cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure --parallel 4
 
 $version = (Select-String '^CMAKE_PROJECT_VERSION:STATIC=' build/CMakeCache.txt).Line.Split('=')[1]
-$tag = $env:SPC_PACKAGE_TAG ?? "v$version"
+$buildVersion = if ($preview) { "$version-preview.g$preview" } else { $version }
+$tag = $env:SPC_PACKAGE_TAG ?? "v$buildVersion"
 if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$' -or $tag.Split('-')[0] -cne "v$version") {
     throw "Package tag $tag must match v$version"
 }
 cmake -S . -B portable @toolchain "-DVCPKG_TARGET_TRIPLET=$triplet-static" `
-    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF `
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DSPC_BUILD_TESTS=OFF `
+    "-DSPC_PREVIEW_SHA=$preview" "-DSPC_BUILD_EXAMPLES:BOOL=$([bool]$preview)" `
     -DSPC_BUILD_CLI=ON -DSPC_WARNINGS_AS_ERRORS=ON
-cmake --build portable --config Release --target spc-outlook --parallel 4
+$targets = @('spc-outlook')
+if ($preview) { $targets += 'example_static_feed' }
+cmake --build portable --config Release --parallel 4 --target @targets
 
 $name = "spc-cpp-$($tag.Substring(1))-Windows-$cpu"
 $stage = "$PWD/build/$name"
@@ -37,6 +43,10 @@ Copy-Item vcpkg.json $stage
 Copy-Item tests/fixtures/arcgis_day2_categorical.geojson "$stage/sample.geojson"
 New-Item -ItemType Directory -Path "$stage/bin" | Out-Null
 Copy-Item portable/Release/spc-outlook.exe "$stage/bin"
+if ($preview) {
+    Copy-Item portable/examples/Release/example_static_feed.exe "$stage/bin/spc-static-feed.exe"
+    Copy-Item tests/fixtures/day4prob.nolyr.geojson "$stage/day4.geojson"
+}
 foreach ($port in 'curl', 'zlib') {
     Copy-Item "portable/vcpkg_installed/$triplet-static/share/$port/copyright" "$stage/share/licenses/spc-cpp/$port-LICENSE"
 }
@@ -52,13 +62,23 @@ if (Test-Path "$prefix/include/glaze") { throw 'Unexpected Glaze headers' }
 foreach ($file in 'LICENSE', 'glaze-LICENSE', 'curl-LICENSE', 'zlib-LICENSE') {
     if (!(Get-Item "$prefix/share/licenses/spc-cpp/$file").Length) { throw "Empty $file" }
 }
-$cli = "$prefix/bin/spc-outlook.exe"
-$imports = & "$env:ProgramFiles/LLVM/bin/llvm-readobj.exe" --coff-imports $cli
-$dlls = $imports -match '^  Name: ' -replace '^  Name: ', ''
-if ($imports -notcontains "Arch: $cpu" -or $dlls -notcontains 'KERNEL32.dll' -or
-    ($dlls -notmatch '^(advapi32|bcrypt|crypt32|iphlpapi|kernel32|normaliz|secur32|user32|wldap32|ws2_32)\.dll$')) {
-    throw "Expected a standalone $cpu CLI. Imports: $dlls"
+foreach ($binary in Get-ChildItem "$prefix/bin/*.exe") {
+    $imports = & "$env:ProgramFiles/LLVM/bin/llvm-readobj.exe" --coff-imports $binary.FullName
+    $dlls = $imports -match '^  Name: ' -replace '^  Name: ', ''
+    if ($imports -notcontains "Arch: $cpu" -or $dlls -notcontains 'KERNEL32.dll' -or
+        ($dlls -notmatch '^(advapi32|bcrypt|crypt32|iphlpapi|kernel32|normaliz|secur32|user32|wldap32|ws2_32)\.dll$')) {
+        throw "Expected a standalone $cpu $binary. Imports: $dlls"
+    }
 }
+if ($preview) {
+    $feed = "$prefix/bin/spc-static-feed.exe"
+    if ((& $feed --version) -cne $buildVersion) { throw 'Preview version mismatch' }
+    $day4 = & $feed "$prefix/day4.geojson"
+    if ($day4 -cne 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa') {
+        throw "Unexpected Day 4 result: $day4"
+    }
+}
+$cli = "$prefix/bin/spc-outlook.exe"
 $sample = & $cli -97.34 37.69 --file "$prefix/sample.geojson"
 if ($sample -cnotcontains 'Matches: ENH') { throw "Unexpected saved outlook: $sample" }
 $guided = 'file', "$prefix/missing.geojson", '181', '-97.34', '37.69', "$prefix/sample.geojson" |
@@ -69,7 +89,7 @@ Copy-Item tests/consumer consumer -Recurse
 Copy-Item "$prefix/vcpkg.json" consumer
 cmake -S consumer -B downstream @sdk "-DCMAKE_PREFIX_PATH:PATH=$prefix" "-DSPC_EXPECTED_VERSION=$version"
 cmake --build downstream --config Release --parallel 4
-& ./downstream/Release/spc_consumer.exe
+& ./downstream/Release/spc_consumer.exe $buildVersion
 
 if (!$env:SPC_PACKAGE_TAG) {
     $entry = (Get-Content versions/s-/spc-cpp.json -Raw | ConvertFrom-Json).versions[0]

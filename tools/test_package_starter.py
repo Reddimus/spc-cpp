@@ -69,6 +69,7 @@ class StarterTest(unittest.TestCase):
             self.assertNotIn(b"find_package(spc", cmake)
             hook = archive.read("spc-preview/spc.cmake").decode()
             self.assertNotIn("Reddimus/spc-cpp/archive", hook)
+            self.assertIn("set(SPC_PREVIEW_SHA head)", hook)
             self.assertIn('URL "${CMAKE_CURRENT_LIST_DIR}/spc-head.tar"', hook)
             source = archive.read("spc-preview/spc-head.tar")
             self.assertEqual(source, b"source tar")
@@ -103,6 +104,7 @@ class StarterTest(unittest.TestCase):
             for preset in (system, vcpkg):
                 self.assertNotIn("SPC_FETCH_CURL", preset["cacheVariables"])
         hook = (output / "spc.cmake").read_text(encoding="utf-8")
+        self.assertNotIn("SPC_PREVIEW_SHA", hook)
         self.assertRegex(hook, r"URL https://curl\.se/download/curl-[\d.]+\.tar\.xz\s+URL_HASH SHA512=[0-9a-f]{128}\s")
         self.assertIn("URL https://github.com/Reddimus/spc-cpp/archive/refs/tags/v1.2.3.tar.gz", hook)
         self.assertIn("URL_HASH SHA512=" + DIGEST, hook)

@@ -60,7 +60,7 @@ target_link_libraries(spc_tests PRIVATE glaze::glaze)
 target_compile_definitions(spc_tests PRIVATE
     SPC_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     SPC_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
-    SPC_PROJECT_VERSION="${PROJECT_VERSION}"
+    SPC_PROJECT_VERSION="${spc_build_version}"
 )
 
 include(GoogleTest)

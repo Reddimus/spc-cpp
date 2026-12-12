@@ -19,10 +19,12 @@
 #define SPC_VERSION_STRINGIFY_(x) #x
 #define SPC_VERSION_STRINGIFY(x) SPC_VERSION_STRINGIFY_(x)
 ///@}
-/// The headers' version as a string literal such as "0.4.0".
+#ifndef SPC_VERSION_STRING
+/// The headers' version, with a `-preview.g<commit>` suffix in preview packages.
 #define SPC_VERSION_STRING                   \
 	SPC_VERSION_STRINGIFY(SPC_VERSION_MAJOR) \
 	"." SPC_VERSION_STRINGIFY(SPC_VERSION_MINOR) "." SPC_VERSION_STRINGIFY(SPC_VERSION_PATCH)
+#endif
 // NOLINTEND(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum,cppcoreguidelines-macro-usage)
 
 namespace spc {

@@ -6,8 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Jobs build third-party code fetched at configure time, so none of them gets a
-# writable token, and checkouts don't leave theirs in .git/config.
+# Only the checkout-free attestation job can sign artifacts.
 permissions:
   contents: read
 
@@ -65,7 +64,17 @@ jobs:
         run: make test CMAKE_ARGS="-DSPC_WARNINGS_AS_ERRORS=ON $OPTIONS"
       - name: Check the ARM64 SDK and command
         if: matrix.check == 'build-linux-arm64'
+        env: &preview
+          SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
+          SPC_PREVIEW_SHA: ${{ github.sha }}
         run: ./tools/test_consumers.sh
+      - if: github.event_name == 'push' && matrix.check == 'build-linux-arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: &archive
+          path: ${{ runner.temp }}/packages/*
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
       - name: Smoke benchmarks, verify fixtures and lint
         if: matrix.check == 'build-linux'
         run: |
@@ -109,9 +118,12 @@ jobs:
       - name: Run each benchmark once
         run: build/benchmarks/spc_benchmarks --benchmark_dry_run=true
       - name: Check installed and FetchContent consumers
-        env:
-          SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
+        env: *preview
         run: ./tools/test_consumers.sh
+      - &upload-preview
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *archive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-universal
@@ -205,7 +217,9 @@ jobs:
           key: vcpkg-${{ runner.arch }}-windows-cli-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json', 'ports/spc-cpp/**') }}
           restore-keys: vcpkg-${{ runner.arch }}-windows-cli-
       - name: Test MSVC, extracted SDK and CLI, and vcpkg registry
+        env: *preview
         run: ./.github/scripts/test-windows.ps1
+      - *upload-preview
 
   markdown-lint:
     runs-on: ubuntu-latest
@@ -275,5 +289,33 @@ jobs:
           export PATH="/usr/bin:$PATH"
           cmake --version | grep -F 'cmake version 3.28.'
           ./tools/test_consumers.sh
-        env:
-          SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
+        env: *preview
+      - *upload-preview
+
+  attest-previews:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [linux, build-macos, test-macos, build-macos-xcode16, build-windows, markdown-lint, sanitizers, clang-tidy, consumer-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: spc-cpp-*
+          merge-multiple: true
+          skip-decompress: true
+      - name: Check all five archives belong to one build
+        run: |
+          files=(spc-cpp-*)
+          test "${#files[@]}" -eq 5
+          base=${files[0]%%-preview.g*}
+          [[ $base =~ ^spc-cpp-[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="$base-preview.g$GITHUB_SHA"
+          sha256sum "$base"-Linux-{x86_64,aarch64}.tar.gz "$base-macos-universal.tar.gz" \
+            "$base"-Windows-{x86_64,aarch64}.zip > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS
