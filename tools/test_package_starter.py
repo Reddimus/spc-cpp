@@ -52,13 +52,22 @@ class StarterTest(unittest.TestCase):
             cmake = archive.read("spc-starter/CMakeLists.txt").decode()
             self.assertIn("include(spc.cmake)", cmake)
             self.assertIn(FIND, cmake)
-            system, vcpkg = json.loads(archive.read("spc-starter/CMakePresets.json"))["configurePresets"]
-            self.assertEqual([system["name"], vcpkg["name"]], ["system", "vcpkg"])
-            self.assertNotEqual(system["binaryDir"], vcpkg["binaryDir"])
+            presets = json.loads(archive.read("spc-starter/CMakePresets.json"))["configurePresets"]
+            self.assertEqual([preset["name"] for preset in presets], ["system", "windows", "vcpkg"])
+            self.assertEqual(len({preset["binaryDir"] for preset in presets}), 3)
+            system, windows, vcpkg = presets
             self.assertEqual(system["cacheVariables"]["SPC_FETCH_SDK"], "ON")
             self.assertEqual(system.get("condition"),
                              {"type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows"})
+            self.assertEqual(windows.get("condition"),
+                             {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"})
+            self.assertNotIn("toolchainFile", windows)
+            self.assertEqual(windows["cacheVariables"]["SPC_FETCH_SDK"], "ON")
+            self.assertEqual(windows["cacheVariables"]["SPC_FETCH_CURL"], "ON")
+            for preset in (system, vcpkg):
+                self.assertNotIn("SPC_FETCH_CURL", preset["cacheVariables"])
         hook = (output / "spc.cmake").read_text(encoding="utf-8")
+        self.assertRegex(hook, r"URL https://curl\.se/download/curl-[\d.]+\.tar\.xz\s+URL_HASH SHA512=[0-9a-f]{128}\s")
         self.assertIn("URL https://github.com/Reddimus/spc-cpp/archive/refs/tags/v1.2.3.tar.gz", hook)
         self.assertIn("URL_HASH SHA512=" + DIGEST, hook)
         self.assertIn("DOWNLOAD_EXTRACT_TIMESTAMP FALSE", hook)

@@ -28,6 +28,8 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      starter_sha256: ${{ steps.starter.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +46,14 @@ jobs:
         env:
           SPC_DOCS_VERSION: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
       - name: Package and build the starter with system libcurl
+        id: starter
         run: |
           for anchor in starter-zip vcpkg; do
             grep -Fq "id=\"$anchor\"" build-docs/html/index.html
             grep -Eq "href=\"(index\.html)?#$anchor\"" build-docs/html/index.html
           done
           python3 tools/package_starter.py
+          echo "sha256=$(sha256sum build-docs/html/spc-starter.zip | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           unzip -q build-docs/html/spc-starter.zip -d "$RUNNER_TEMP/Starter Project"
           cd "$RUNNER_TEMP/Starter Project/spc-starter"
           cmp spc.cmake "$GITHUB_WORKSPACE/build-docs/html/spc.cmake"
@@ -83,8 +87,58 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      site: ${{ steps.deployment.outputs.page_url }}
     steps:
       # Fails with a clear message until Pages is set to deploy from Actions.
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  windows-starter:
+    needs: [build, deploy]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (github.event_name == 'pull_request' || needs.deploy.result == 'success')
+    permissions: {}
+    strategy:
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: github-pages
+      - name: Verify and build the starter without vcpkg
+        shell: pwsh
+        env:
+          SITE: ${{ needs.deploy.outputs.site }}
+          STARTER_SHA256: ${{ needs.build.outputs.starter_sha256 }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+              tar -xf artifact.tar ./spc-starter.zip
+          } else {
+              $url = "$($env:SITE.TrimEnd('/'))/spc-starter.zip?run=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+              foreach ($attempt in 1..5) {
+                  if ($attempt -gt 1) { Start-Sleep -Seconds 10 }
+                  Invoke-WebRequest "$url-$attempt" -OutFile spc-starter.zip -TimeoutSec 30 -MaximumRetryCount 2
+                  if ((Get-FileHash spc-starter.zip).Hash -eq $env:STARTER_SHA256) { break }
+              }
+          }
+          if ((Get-FileHash spc-starter.zip).Hash -ne $env:STARTER_SHA256) { throw 'Starter ZIP mismatch' }
+          Expand-Archive spc-starter.zip 'Starter Project'
+          Set-Location 'Starter Project/spc-starter'
+          $env:VCPKG_ROOT = $null
+          $platform = if ($env:RUNNER_ARCH -eq 'ARM64') { 'ARM64' } else { 'x64' }
+          cmake --preset windows -A $platform -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON
+          cmake --build build-windows --config Release --parallel 4
+          $config = Get-Content build-windows/_deps/curl-build/lib/curl_config.h
+          $imports = & "$env:ProgramFiles/LLVM/bin/llvm-readobj.exe" --coff-imports build-windows/Release/myapp.exe
+          if (!(Test-Path build-windows/_deps/curl-build/lib/Release/libcurl*.lib -PathType Leaf) -or
+              $config -notcontains '#define USE_SCHANNEL 1' -or $imports -notcontains '  Name: KERNEL32.dll' -or
+              $imports -match '^  Name: .*(curl|libssl|libcrypto).*\.dll$') {
+              throw 'Expected static libcurl with Schannel'
+          }

@@ -8,8 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Build the C++ starter ZIP with system libcurl or vcpkg. Existing projects
-  can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
+- Build the C++ starter ZIP without Git or vcpkg. It uses system libcurl on
+  macOS and Linux and builds libcurl with Schannel on Windows. Existing
+  projects can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
 
 ### Fixed
 
