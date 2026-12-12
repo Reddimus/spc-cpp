@@ -1,0 +1,4 @@
+.textblock :is(span.tt, code) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

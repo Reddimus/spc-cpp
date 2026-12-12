@@ -192,22 +192,8 @@ jobs:
           path: .vcpkg-cache
           key: vcpkg-x64-windows-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-x64-windows-
-      - name: Configure
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          New-Item -ItemType Directory -Force .vcpkg-cache | Out-Null
-          $baseline = (Get-Content vcpkg.json | ConvertFrom-Json).'builtin-baseline'
-          git -C "$env:VCPKG_INSTALLATION_ROOT" fetch --quiet --depth 1 origin $baseline
-          git -C "$env:VCPKG_INSTALLATION_ROOT" checkout --quiet --detach $baseline
-          & "$env:VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.bat" -disableMetrics
-          cmake -S . -B build `
-            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows -DSPC_WARNINGS_AS_ERRORS=ON -DSPC_BUILD_CLI=ON
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+      - name: Test MSVC and the extracted Windows SDK and CLI
+        run: ./.github/scripts/test-windows.ps1
 
   markdown-lint:
     runs-on: ubuntu-latest

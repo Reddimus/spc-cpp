@@ -16,7 +16,7 @@ jobs:
   verify:
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -25,9 +25,11 @@ jobs:
           persist-credentials: false
 
       - name: Check the tag matches include/spc/version.hpp
+        shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
           header_version=$(awk '/^#define SPC_VERSION_(MAJOR|MINOR|PATCH) / {
+            sub(/\r$/, "", $3)
             v = v (v == "" ? "" : ".") $3 } END { print v }' include/spc/version.hpp)
           if [ "$header_version" != "${version%%-*}" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version.hpp ($header_version)"
@@ -43,17 +45,24 @@ jobs:
           sudo locale-gen de_DE.UTF-8
 
       - name: Build and test
+        if: runner.os != 'Windows'
         run: make test CMAKE_ARGS=-DSPC_WARNINGS_AS_ERRORS=ON
 
       - name: Check installed and FetchContent consumers
+        if: runner.os != 'Windows'
         env:
           SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
           SPC_PACKAGE_TAG: ${{ github.ref_name }}
         run: ./tools/test_consumers.sh
+      - name: Test MSVC and the extracted Windows SDK and CLI
+        if: runner.os == 'Windows'
+        env:
+          SPC_PACKAGE_TAG: ${{ github.ref_name }}
+        run: ./.github/scripts/test-windows.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-${{ matrix.os }}
-          path: ${{ runner.temp }}/packages/*.tar.gz
+          path: ${{ runner.temp }}/packages/*
           if-no-files-found: error
 
   release:
@@ -100,7 +109,7 @@ jobs:
           fi
           cd dist
           base="spc-cpp-${GITHUB_REF_NAME#v}"
-          packages=("$base-Linux-x86_64.tar.gz" "$base-macos-universal.tar.gz")
+          packages=("$base-Linux-x86_64.tar.gz" "$base-macos-universal.tar.gz" "$base-Windows-x86_64.zip")
           sha256sum "${packages[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "${prerelease[@]}" \

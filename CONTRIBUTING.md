@@ -42,7 +42,7 @@ Glaze, the JSON library, is linked privately into `spc_core`, `spc_models`, and 
 
 ## Checks to run before pushing
 
-CI runs unit tests on Linux, macOS, and Windows. Lint and fixture checks run on Linux, and installed/FetchContent consumer checks run on Linux and macOS:
+CI runs unit tests and checks the extracted SDK and command on Linux, macOS, and Windows. Linux and macOS also test FetchContent. Lint and fixture checks run on Linux:
 
 ```bash
 make test             # Release build + unit, parity, and golden tests
@@ -134,7 +134,7 @@ flowchart LR
 
 - **Pull requests:** Branch from `main`, use a conventional-commit title (e.g., `fix(api): ...`), record user-visible changes under `[Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), and ensure CI passes before squash-merging.
 - **Releasing:**
-  1. Open a PR updating [`include/spc/version.hpp`](include/spc/version.hpp), dating a `[X.Y.Z] - YYYY-MM-DD` section in [`CHANGELOG.md`](CHANGELOG.md), and updating `GIT_TAG` (and `find_package` on minor bumps) in [`README.md`](README.md). Verify with `make test-consumers`.
+  1. Open a PR updating [`include/spc/version.hpp`](include/spc/version.hpp), dating a `[X.Y.Z] - YYYY-MM-DD` section in [`CHANGELOG.md`](CHANGELOG.md), and updating the reference, downloads, `GIT_TAG` (and `find_package` on minor bumps) in [`README.md`](README.md). Verify with `make test-consumers`.
   2. After merging, tag `main` (`git tag -s vX.Y.Z -m "Release X.Y.Z" && git push origin vX.Y.Z`). The release workflow validates the tag against `version.hpp`, runs tests and consumer checks, and publishes the matching changelog notes. The docs workflow then adds the release's API reference at `https://reddimus.github.io/spc-cpp/vX.Y.Z/`.
   3. After a stable release, update the URL and SHA-256 in [the Homebrew formula](Formula/spc-cpp.rb) from the published macOS archive and `SHA256SUMS`. CI installs the formula and runs the saved example on Intel.
 - **Private vulnerability reporting:** Keep GitHub private vulnerability reporting enabled under repository Security settings (`gh api repos/Reddimus/spc-cpp/private-vulnerability-reporting`).
