@@ -7,7 +7,7 @@
 
 Check a location against a NOAA Storm Prediction Center (SPC) outlook from the terminal or C++23. No API key required. These maps are saved examples, not live warnings. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/).
 
-[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.23 reference](https://reddimus.github.io/spc-cpp/v0.4.23/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.24 reference](https://reddimus.github.io/spc-cpp/v0.4.24/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
@@ -28,11 +28,11 @@ brew install reddimus/spc-cpp/spc-cpp
 spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.geojson"
 ```
 
-**Direct download:** Replace `FILENAME` with the download's name. Compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/SHA256SUMS), then extract the whole archive.
+**Direct download:** Replace `FILENAME` with the download's name. Compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/SHA256SUMS), then extract the whole archive.
 
-- [Windows x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/spc-cpp-0.4.23-Windows-x86_64.zip) needs the [latest Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). In PowerShell: `(Get-FileHash FILENAME).Hash`.
-- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/spc-cpp-0.4.23-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
-- [Ubuntu 24.04 x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/spc-cpp-0.4.23-Linux-x86_64.tar.gz) needs `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
+- **Windows:** [x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Windows-x86_64.zip) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Windows-aarch64.zip). The command needs no Visual C++ Redistributable. In PowerShell: `(Get-FileHash FILENAME).Hash`.
+- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
+- **Ubuntu 24.04:** [x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Linux-x86_64.tar.gz) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.24/spc-cpp-0.4.24-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
 
 In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.69 --file sample.geojson` in PowerShell, or on macOS and Linux:
 
@@ -168,7 +168,7 @@ Source builds need CMake 3.28+ (`sudo apt install cmake` on Ubuntu 24.04). To bu
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
-    GIT_TAG v0.4.23
+    GIT_TAG v0.4.24
 )
 FetchContent_MakeAvailable(spc_cpp)
 ```
@@ -183,7 +183,7 @@ cmake --install build --prefix /your/prefix
 
 ### Platform notes
 
-- **Windows:** For the prebuilt SDK, use Visual Studio 2026 (CMake 4.2+), copy the ZIP's `vcpkg.json` next to `CMakeLists.txt` (or add `curl` to your manifest), and set `-DCMAKE_PREFIX_PATH` to the extracted SDK. For both prebuilt and source builds, configure with `-A x64 -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`, build with `--config Release`, and run `./build/Release/myapp.exe`.
+- **Windows:** For the prebuilt SDK, use Visual Studio 2026 (CMake 4.2+), copy the ZIP's `vcpkg.json` next to `CMakeLists.txt` (or add `curl` to your manifest), and set `-DCMAKE_PREFIX_PATH` to the extracted SDK. For both prebuilt and source builds, configure Visual Studio with `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake` and `-A x64` or `-A ARM64` for your target. If using a ZIP, match its architecture. Build with `--config Release` and run `./build/Release/myapp.exe`.
 - **macOS:** Add `-DCMAKE_OSX_DEPLOYMENT_TARGET=13.4` to target older macOS releases, or `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` with the system libcurl for a universal binary.
 - **Installed downstream libraries:** Set `set(SPC_INSTALL ON)` before `FetchContent_MakeAvailable(spc_cpp)` so `install(EXPORT)` includes `spc-cpp` targets.
 
