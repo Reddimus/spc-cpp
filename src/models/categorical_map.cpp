@@ -1,0 +1,164 @@
+#include "models/from_tree.hpp"
+#include "spc/geometry.hpp"
+#include "spc/models/outlook.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <ranges>
+#include <stdexcept>
+#include <utility>
+
+namespace spc {
+namespace {
+
+using detail::Json;
+using Time = std::optional<std::chrono::sys_seconds>;
+
+constexpr std::array<std::string_view, 6> kLabels{"TSTM", "MRGL", "SLGT", "ENH", "MDT", "HIGH"};
+
+bool in_range(LonLat point) {
+	return point.lon >= -180 && point.lon <= 180 && point.lat >= -90 && point.lat <= 90;
+}
+
+Time timestamp(const Json& fields, const char* upper, const char* lower) {
+	if (!detail::lookup(fields, upper) && !detail::lookup(fields, lower)) {
+		return std::nullopt;
+	}
+	const Time value = detail::spc_time(detail::first_string(fields, {upper, lower}));
+	if (!value) {
+		throw std::runtime_error(std::string{"Invalid categorical timestamp: "} + upper);
+	}
+	return value;
+}
+
+std::vector<Polygon> polygon_rings(const Json& polygon) {
+	if (!polygon.is_array() || polygon.get_array().empty()) {
+		throw std::runtime_error("Missing categorical polygon rings");
+	}
+	std::vector<Polygon> rings;
+	for (const Json& coordinates : polygon.get_array()) {
+		Polygon ring = detail::read_ring(coordinates);
+		if (ring.size() < 4 || ring.front().lon != ring.back().lon ||
+			ring.front().lat != ring.back().lat || !std::ranges::all_of(ring, in_range) ||
+			detail::ring_signed_area(ring) == 0) {
+			throw std::runtime_error("Invalid categorical polygon ring");
+		}
+		rings.push_back(std::move(ring));
+	}
+	return rings;
+}
+
+} // namespace
+
+void detail::MapReader::append(CategoricalMap& map, const Json& root) {
+	const Json* features = lookup(root, "features");
+	if (json_string(root, "type") != "FeatureCollection" || !features || !features->is_array() ||
+		lookup(root, "error")) {
+		throw std::runtime_error("Expected an SPC GeoJSON FeatureCollection");
+	}
+	for (const Json& feature : features->get_array()) {
+		const Json* fields = lookup(feature, "properties");
+		const Json* geometry = lookup(feature, "geometry");
+		if (!fields || !geometry || json_string(feature, "type") != "Feature") {
+			throw std::runtime_error("Incomplete categorical feature");
+		}
+		const decltype(kLabels)::const_iterator label =
+			std::ranges::find(kLabels, categorical_label(*fields));
+		if (label == kLabels.end()) {
+			throw std::runtime_error("Unknown categorical label");
+		}
+		const Time issued = timestamp(*fields, "ISSUE", "issue");
+		const Time start = timestamp(*fields, "VALID", "valid");
+		const Time end = timestamp(*fields, "EXPIRE", "expire");
+		if (start.has_value() != end.has_value() || (start && start >= end)) {
+			throw std::runtime_error("Invalid categorical validity period");
+		}
+		if (map.empty()) {
+			map.issued_ = issued;
+			map.start_ = start;
+			map.end_ = end;
+		} else if (map.issued_ != issued || map.start_ != start || map.end_ != end) {
+			throw std::runtime_error("Mixed categorical forecasts; fetch the whole map again");
+		}
+		const std::string type = json_string(*geometry, "type");
+		const Json* coords = lookup(*geometry, "coordinates");
+		if (!coords || !coords->is_array() || coords->get_array().empty()) {
+			throw std::runtime_error("Missing categorical coordinates");
+		}
+		const auto add = [&map, label](const Json& polygon) {
+			CategoricalMap::Area area{.rings = polygon_rings(polygon)};
+			for (const LonLat point : area.rings.front()) {
+				area.lower.lon = std::min(area.lower.lon, point.lon);
+				area.lower.lat = std::min(area.lower.lat, point.lat);
+				area.upper.lon = std::max(area.upper.lon, point.lon);
+				area.upper.lat = std::max(area.upper.lat, point.lat);
+			}
+			map.bands_[static_cast<std::size_t>(label - kLabels.begin())].push_back(
+				std::move(area));
+		};
+		if (type == "Polygon") {
+			add(*coords);
+		} else if (type == "MultiPolygon") {
+			std::ranges::for_each(coords->get_array(), add);
+		} else {
+			throw std::runtime_error("Expected a categorical Polygon or MultiPolygon");
+		}
+	}
+}
+
+Result<CategoricalMap> parse_categorical_map(std::string_view body) try {
+	const Json root = detail::parse_root_or_throw(body);
+	if (detail::truncated_page(root)) {
+		return std::unexpected(Error::parse("Incomplete categorical map: more pages required"));
+	}
+	CategoricalMap map;
+	detail::MapReader::append(map, root);
+	return map;
+} catch (const std::exception&) {
+	return std::unexpected(detail::current_failure());
+}
+
+bool CategoricalMap::empty() const noexcept {
+	return std::ranges::all_of(bands_, [](const std::vector<Area>& band) { return band.empty(); });
+}
+
+bool CategoricalMap::Area::contains(LonLat point) const noexcept {
+	if (point.lon < lower.lon || point.lon > upper.lon || point.lat < lower.lat ||
+		point.lat > upper.lat) {
+		return false;
+	}
+	const auto inside = [point](const Polygon& ring) {
+		return point_in_polygon(point.lon, point.lat, ring);
+	};
+	return inside(rings.front()) && std::ranges::none_of(rings | std::views::drop(1), inside);
+}
+
+Result<std::vector<std::string_view>> CategoricalMap::labels_at(LonLat point) const try {
+	if (!in_range(point)) {
+		return std::unexpected(
+			Error::invalid_request("Expected longitude [-180,180] and latitude [-90,90]"));
+	}
+	std::vector<std::string_view> labels;
+	for (std::size_t index = 0; index < bands_.size(); ++index) {
+		if (std::ranges::any_of(bands_[index],
+								[point](const Area& area) { return area.contains(point); })) {
+			labels.push_back(kLabels[index]);
+		}
+	}
+	return labels;
+} catch (const std::exception&) {
+	return std::unexpected(detail::current_failure());
+}
+
+OutlookValidity CategoricalMap::validity_at(std::chrono::sys_seconds time) const noexcept {
+	if (!start_ || !end_) {
+		return OutlookValidity::Unknown;
+	}
+	if (time < *start_) {
+		return OutlookValidity::Upcoming;
+	}
+	return time < *end_ ? OutlookValidity::InEffect : OutlookValidity::Expired;
+}
+
+} // namespace spc

@@ -44,6 +44,17 @@ std::string label_from_dn(const Json& props) {
 
 } // namespace
 
+std::string detail::categorical_label(const Json& props) {
+	std::string label = first_string(props, {"LABEL", "label"});
+	if (label.empty()) {
+		label = label_from_dn(props);
+		if (label.empty()) {
+			label = first_string(props, {"dn", "DN"});
+		}
+	}
+	return label;
+}
+
 std::uint8_t severity_from_label(std::string_view label) noexcept {
 	if (label == "TSTM") {
 		return 1; // General thunderstorm (some feeds include this)
@@ -82,14 +93,7 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 			continue;
 		}
 		OutlookFeature of;
-		// SPC uses either `LABEL` or `label` or `dn` depending on product.
-		of.label = detail::first_string(*props, {"LABEL", "label"});
-		if (of.label.empty()) {
-			of.label = label_from_dn(*props);
-			if (of.label.empty()) {
-				of.label = detail::first_string(*props, {"dn", "DN"});
-			}
-		}
+		of.label = categorical_label(*props);
 		of.severity = severity_from_label(of.label);
 		if (of.severity == 0) {
 			continue;

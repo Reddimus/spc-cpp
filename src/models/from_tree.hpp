@@ -15,6 +15,7 @@
 #include "spc/models/convective.hpp"
 #include "spc/models/fire_weather.hpp"
 #include "spc/models/mesoscale.hpp"
+#include "spc/models/outlook.hpp"
 #include "spc/models/storm_report.hpp"
 #include "spc/models/watch.hpp"
 #include "spc/types.hpp"
@@ -24,6 +25,12 @@
 #include <string_view>
 
 namespace spc::detail {
+
+struct MapReader {
+	static void append(CategoricalMap& map, const Json& root);
+};
+
+std::string categorical_label(const Json& props);
 
 CategoricalOutlookPayload categorical_from_tree(const Json& root, std::int32_t day_offset,
 												ProjectionBudget* budget = nullptr);

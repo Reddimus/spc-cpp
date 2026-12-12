@@ -6,8 +6,8 @@ FetchContent_Declare(spc_cpp SOURCE_DIR "${SPC_SOURCE_DIR}")
 FetchContent_MakeAvailable(spc_cpp)
 
 # As a subproject, spc-cpp builds only its libraries.
-if(TARGET spc_tests OR TARGET example_arcgis)
-    message(FATAL_ERROR "spc-cpp built its tests or examples as a subproject")
+if(TARGET spc_tests OR TARGET example_arcgis OR TARGET spc-outlook)
+    message(FATAL_ERROR "spc-cpp built more than its libraries as a subproject")
 endif()
 
 add_executable(spc_fetchcontent_consumer ../main.cpp)

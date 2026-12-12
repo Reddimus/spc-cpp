@@ -30,6 +30,7 @@ spc_configure_target(spc_http)
 target_link_libraries(spc_http PUBLIC spc_core CURL::libcurl)
 
 add_library(spc_models STATIC
+    models/categorical_map.cpp
     models/convective.cpp
     models/fire_weather.cpp
     models/json.cpp

@@ -50,7 +50,7 @@ make lint             # clang-format 18 check + explicit-type audit
 make test-tools       # Tests for the scripts in tools/
 make lint-md          # Markdown lint (requires Node.js)
 make fixtures-check   # Verify tests/fixtures/SHA256SUMS
-make test-consumers   # Verify install, find_package, FetchContent, and Quick Start
+make test-consumers   # Unpack and test the CLI, find_package, FetchContent and Quick Start
 make docs             # API reference; fails on undocumented public symbols (requires Doxygen and Python 3)
 ```
 
@@ -79,7 +79,7 @@ docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -c '
 - **Formatting:** Tabs, 100 columns, enforced by `.clang-format` (`make format` applies it using `clang-format` 18).
 - **Explicit types:** `tools/cpp_auto_audit.py` permits `auto` only for iterators, structured bindings, and lambdas (mark rare exceptions with `// auto-ok`).
 - **No exceptions across client boundaries:** Public client methods return `spc::Result<T>` and never throw on network or parse errors.
-- **Stable parser behavior:** Keep key-case fallbacks (`LABEL`/`label`/`dn`), numeric-string parsing, outer-ring-only geometry, and product-specific label mappers (each product uses its own mapper rather than sharing `severity_from_label`). `tests/golden/` guards output against unintended regressions.
+- **Stable parser behavior:** Keep key-case fallbacks (`LABEL`/`label`/`dn`), numeric-string parsing and product-specific label mappers. The payloads in `tests/golden/` keep outer rings only. `CategoricalMap` separately retains GeoJSON holes.
 - **Offline unit tests:** Test clients through `HttpTransport` or the loopback servers in [`tests/support/`](tests/support/); unit tests never hit the network.
 - **ArcGIS layer contract:** If NOAA renumbers layers, update `kLayers` in [`src/api/client.cpp`](src/api/client.cpp) and [`tests/fixtures/arcgis_layers_2026-09-03.json`](tests/fixtures/arcgis_layers_2026-09-03.json) together (a routing test fails until they agree), then run `python3 tools/verify_arcgis_metadata.py` against the live services. The [Live feeds](.github/workflows/live.yml) workflow runs that check and the examples every day.
 
@@ -111,7 +111,7 @@ git diff tests/golden
 
 ## Benchmarks
 
-`make bench` builds and runs Google Benchmark in `build-bench` (`BENCH_ARGS=--benchmark_filter=BM_Parse` filters cases). Each benchmark reports warm heap stats (`allocs`, `alloc_bytes`, `peak_bytes`, `retained_bytes`) and `instructions` on macOS. To compare two branches accurately, run interleaved repetitions and `compare.py` (requires `numpy` and `scipy`):
+`make bench` runs Google Benchmark in `build-bench` (`BENCH_ARGS=--benchmark_filter=BM_Parse` filters cases). It reports warm heap stats and, on macOS, instructions. CI caps `BM_LabelsAt/Wichita` at one allocation for its result, not a time limit. For timing comparisons, use interleaved repetitions and `compare.py` (requires `numpy` and `scipy`):
 
 ```bash
 args="--benchmark_repetitions=10 --benchmark_enable_random_interleaving=true"

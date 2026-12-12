@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <new>
 #include <sstream>
@@ -65,6 +66,12 @@ std::string read_fixture(std::string_view name) {
 // Timing a call that produced nothing would measure the wrong thing.
 bool has_output(const spc::CategoricalOutlookPayload& p) {
 	return !p.features.empty();
+}
+bool has_output(const spc::CategoricalMap& map) {
+	return !map.empty();
+}
+bool has_output(const std::vector<std::string_view>& labels) {
+	return !labels.empty();
 }
 bool has_output(const spc::ProbOutlookPayload& p) {
 	return !p.features.empty();
@@ -116,7 +123,8 @@ std::uint64_t instructions_retired() noexcept {
 /// Times `call`, which reads `bytes` of input, and reports the heap use of
 /// one warm call.
 template <typename Call>
-void run(benchmark::State& state, std::size_t bytes, const Call& call) {
+void run(benchmark::State& state, std::size_t bytes, const Call& call,
+		 std::uint64_t max_allocations = std::numeric_limits<std::uint64_t>::max()) {
 	using Output = std::invoke_result_t<const Call&>;
 	if (!has_output(call())) {
 		fail(state, "the call produced no output");
@@ -129,6 +137,11 @@ void run(benchmark::State& state, std::size_t bytes, const Call& call) {
 		benchmark::DoNotOptimize(output);
 		// Read while `output` is alive, so its memory counts as retained.
 		heap = probe.stats();
+	}
+	if (heap.allocations > max_allocations) {
+		fail(state, std::format("{} allocations exceed the budget of {}", heap.allocations,
+								max_allocations));
+		return;
 	}
 	const std::uint64_t first = instructions_retired();
 	for (auto _ : state) { // auto-ok: Google Benchmark loop idiom
@@ -231,6 +244,17 @@ void arcgis_benchmark(std::string_view name, std::string_view fixture, std::size
 void register_benchmarks() {
 	parse_benchmark("categorical", "arcgis_day1_categorical.geojson",
 					[](std::string_view body) { return spc::parse_categorical(body, 1); });
+	parse_benchmark("categorical_map", "arcgis_day1_categorical.geojson",
+					spc::parse_categorical_map);
+	benchmark::RegisterBenchmark("BM_LabelsAt/Wichita", [](benchmark::State& state) {
+		const spc::Result<spc::CategoricalMap> map =
+			spc::parse_categorical_map(read_fixture("arcgis_day2_categorical.geojson"));
+		if (!map) {
+			fail(state, map.error().message);
+			return;
+		}
+		run(state, 0, [&map] { return map->labels_at({-97.34, 37.69}); }, 1);
+	});
 	parse_benchmark("probabilistic", "arcgis_day1_prob_wind.geojson", [](std::string_view body) {
 		return spc::parse_probabilistic(body, 1, "wind");
 	});

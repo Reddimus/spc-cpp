@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <format>
 #include <glaze/util/fast_float.hpp>
 #include <limits>
@@ -159,17 +160,36 @@ double normalized_probability(const Json& obj) {
 	return normalized >= 0.0 && normalized <= 1.0 ? normalized : 0.0;
 }
 
-std::string spc_ts_to_iso8601(std::string_view spc_ts) {
+Error current_failure() noexcept {
+	try {
+		try {
+			throw;
+		} catch (const std::exception& exception) {
+			return Error::parse(exception.what());
+		}
+	} catch (const std::exception&) {
+		return {ErrorCode::ParseError, {}, 0, {}};
+	}
+}
+
+bool truncated_page(const Json& root) {
+	const auto exceeded = [](const Json& object) {
+		const Json* flag = lookup(object, "exceededTransferLimit");
+		return flag != nullptr && flag->is_boolean() && flag->get<bool>();
+	};
+	const Json* properties = lookup(root, "properties");
+	return exceeded(root) || (properties != nullptr && exceeded(*properties));
+}
+
+std::optional<std::chrono::sys_seconds> spc_time(std::string_view spc_ts) {
 	if (spc_ts.size() != 12) {
-		return std::string{spc_ts};
+		return std::nullopt;
 	}
 	for (const char c : spc_ts) {
 		if (c < '0' || c > '9') {
-			return std::string{spc_ts};
+			return std::nullopt;
 		}
 	}
-	// Twelve digits are not yet a time: month 13, February 30, or year 0 (the
-	// civil calendar has none, and Postgres rejects it) stays as is.
 	const auto digits = [spc_ts](std::size_t at, std::size_t count) {
 		unsigned value = 0;
 		for (std::size_t i = at; i < at + count; ++i) {
@@ -182,6 +202,14 @@ std::string spc_ts_to_iso8601(std::string_view spc_ts) {
 										   std::chrono::month{digits(4, 2)},
 										   std::chrono::day{digits(6, 2)}};
 	if (year == 0 || !date.ok() || digits(8, 2) > 23 || digits(10, 2) > 59) {
+		return std::nullopt;
+	}
+	return std::chrono::sys_days{date} + std::chrono::hours{digits(8, 2)} +
+		   std::chrono::minutes{digits(10, 2)};
+}
+
+std::string spc_ts_to_iso8601(std::string_view spc_ts) {
+	if (!spc_time(spc_ts)) {
 		return std::string{spc_ts};
 	}
 	return std::format("{}-{}-{}T{}:{}:00Z", spc_ts.substr(0, 4), spc_ts.substr(4, 2),
@@ -198,8 +226,6 @@ std::optional<LonLat> read_point(const Json& point) {
 	}
 	return LonLat{xy[0].get<double>(), xy[1].get<double>()};
 }
-
-namespace {
 
 /// A ring's points, or no points when the ring or any of its points is
 /// unreadable: skipping one point would describe a different polygon.
@@ -219,8 +245,6 @@ Polygon read_ring(const Json& ring) {
 	}
 	return r;
 }
-
-} // namespace
 
 std::vector<Polygon> parse_rings(const Json& geom) {
 	std::vector<Polygon> out;
