@@ -19,98 +19,55 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-linux:
-    runs-on: ubuntu-24.04
+  linux:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: build-linux
+            os: ubuntu-24.04
+            packages: clang-format
+            options: -DSPC_BUILD_BENCHMARKS=ON
+          - check: build-linux-newest-gcc
+            os: ubuntu-latest
+          - check: build-linux-libcxx
+            os: ubuntu-24.04
+            packages: clang-18 libc++-18-dev libc++abi-18-dev
+            options: -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_CXX_FLAGS=-stdlib=libc++
+          - check: build-linux-clang19
+            os: ubuntu-24.04
+            packages: clang-19
+            options: -DCMAKE_CXX_COMPILER=clang++-19
+    env:
+      PACKAGES: ${{ matrix.packages }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install dependencies
+          fetch-depth: 2
+      - &linux-deps
+        name: Install dependencies
         run: |
+          read -ra extra <<< "${PACKAGES:-}"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang-format libcurl4-openssl-dev libssl-dev locales
+            build-essential libcurl4-openssl-dev libssl-dev locales "${extra[@]}"
           # The locale tests skip without a comma-decimal locale.
           sudo locale-gen de_DE.UTF-8
-      - name: Build
-        run: >-
-          make build CMAKE_ARGS="-DSPC_WARNINGS_AS_ERRORS=ON
-          -DSPC_BUILD_BENCHMARKS=ON"
-      - name: Test
-        run: make test
-      # One iteration each: it fails when a benchmark reports an error, never
-      # on timing.
-      - name: Run each benchmark once
-        run: build/benchmarks/spc_benchmarks --benchmark_dry_run=true
-      - name: Verify fixture checksums
-        run: make fixtures-check
-      - name: Lint
-        run: make lint
-      - name: Test the scripts in tools/
-        run: make test-tools
-
-  # The newest Ubuntu runner's GCC (15 on ubuntu-26.04); the job above covers
-  # the oldest supported, GCC 13.
-  build-linux-newest-gcc:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential libcurl4-openssl-dev libssl-dev
           g++ --version
-      - name: Build
-        run: make build CMAKE_ARGS="-DSPC_WARNINGS_AS_ERRORS=ON"
-      - name: Test
-        run: make test
-
-  # Clang 18 with libc++ 18, the oldest toolchain the README supports.
-  build-linux-libcxx:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install dependencies
+      - name: Build and test
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: make test CMAKE_ARGS="-DSPC_WARNINGS_AS_ERRORS=ON $OPTIONS"
+      - name: Smoke benchmarks, verify fixtures and lint
+        if: matrix.check == 'build-linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-18 libc++-18-dev libc++abi-18-dev \
-            libcurl4-openssl-dev libssl-dev locales
-          sudo locale-gen de_DE.UTF-8
-      - name: Build
-        run: >-
-          make build CMAKE_ARGS="-DCMAKE_CXX_COMPILER=clang++-18
-          -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DSPC_WARNINGS_AS_ERRORS=ON"
-      - name: Test
-        run: make test
-
-  # The README's oldest Clang with libstdc++.
-  build-linux-clang19:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-19 libcurl4-openssl-dev libssl-dev
-      - name: Build
-        run: >-
-          make build CMAKE_ARGS="-DCMAKE_CXX_COMPILER=clang++-19
-          -DSPC_WARNINGS_AS_ERRORS=ON"
-      - name: Test
-        run: make test
+          build/benchmarks/spc_benchmarks --benchmark_dry_run=true
+          make fixtures-check lint test-tools
 
   # The README build on a Mac: Apple Clang and the system libcurl. One
   # universal binary targeting macOS 13.4 covers both architectures, and
@@ -119,9 +76,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Build for arm64 and x86_64, macOS 13.4 and later
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPC_WARNINGS_AS_ERRORS=ON
@@ -172,9 +127,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-universal
@@ -185,15 +138,27 @@ jobs:
           sw_vers -productVersion && uname -m
           build/tests/spc_tests
           build/examples/example_parse_outlook
+      - name: Test the Homebrew formula against the published archive
+        if: matrix.os == 'macos-26-intel'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          if [[ $GITHUB_EVENT_NAME == pull_request ]] &&
+             git diff --quiet HEAD^1 HEAD -- Formula .github/workflows/ci.yml; then
+            exit 0
+          fi
+          brew tap reddimus/spc-cpp "$GITHUB_WORKSPACE"
+          brew install reddimus/spc-cpp/spc-cpp
+          brew test reddimus/spc-cpp/spc-cpp
 
   # The README's oldest Apple Clang, 17, from Xcode 16.4.
   build-macos-xcode16:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Select Xcode 16.4
         run: |
           sudo xcode-select -s /Applications/Xcode_16.4.app
@@ -214,9 +179,7 @@ jobs:
     env:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\.vcpkg-cache,readwrite
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       # Reuse built curl and zlib instead of compiling them every run. vcpkg's
       # ABI hash covers the image's compiler, so key on the image too: a new
       # image then saves fresh packages instead of rebuilding them every run.
@@ -250,9 +213,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
       # `make lint-md` runs the markdownlint-cli2 this action bundles, so a
       # Dependabot bump of the action fails here until the Makefile matches.
@@ -264,55 +225,31 @@ jobs:
           grep -q "markdownlint-cli2@$bundled\$" Makefile ||
             { echo "::error::Set MARKDOWNLINT in the Makefile to markdownlint-cli2@$bundled"; exit 1; }
 
-  sanitizer:
+  sanitizers:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: sanitizer
+            option: SPC_ENABLE_SANITIZERS
+          - check: thread-sanitizer
+            option: SPC_ENABLE_THREAD_SANITIZER
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential libcurl4-openssl-dev libssl-dev locales
-          sudo locale-gen de_DE.UTF-8
-      - name: Build with AddressSanitizer and UndefinedBehaviorSanitizer
-        run: >-
-          cmake -S . -B build-sanitized -DCMAKE_BUILD_TYPE=Debug
-          -DSPC_ENABLE_SANITIZERS=ON -DSPC_BUILD_EXAMPLES=OFF
-      - run: cmake --build build-sanitized --parallel
-      - run: ctest --test-dir build-sanitized --output-on-failure
+      - *checkout
+      - *linux-deps
+      - run: make debug CMAKE_ARGS="-D${{ matrix.option }}=ON -DSPC_BUILD_EXAMPLES=OFF"
+      - run: ctest --test-dir build --output-on-failure
         env:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-
-  thread-sanitizer:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential libcurl4-openssl-dev libssl-dev locales
-          sudo locale-gen de_DE.UTF-8
-      - name: Build with ThreadSanitizer
-        run: >-
-          cmake -S . -B build-thread-sanitized -DCMAKE_BUILD_TYPE=Debug
-          -DSPC_ENABLE_THREAD_SANITIZER=ON -DSPC_BUILD_EXAMPLES=OFF
-      - run: cmake --build build-thread-sanitized --parallel
-      - run: ctest --test-dir build-thread-sanitized --output-on-failure
 
   clang-tidy:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -329,9 +266,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Install dependencies
         run: |
           sudo apt-get update

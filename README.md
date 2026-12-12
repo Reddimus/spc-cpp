@@ -15,7 +15,15 @@ A C++23 library for reading NOAA Storm Prediction Center (SPC) outlooks, watches
 
 ## Try the map without writing C++
 
-Download the [v0.4.20 archive](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.20) ending in `macos-universal.tar.gz` (macOS 13.4+, Intel or Apple silicon) or `Linux-x86_64.tar.gz` (Ubuntu 24.04 x86-64). No compiler needed. Compare `shasum -a 256 FILENAME` with the matching line in `SHA256SUMS`, then extract the archive and run this inside the folder:
+**Homebrew (macOS 13.4+, Intel or Apple silicon):** Install the prebuilt command and SDK from this repository and try the saved Wichita map:
+
+```bash
+brew tap reddimus/spc-cpp https://github.com/Reddimus/spc-cpp
+brew install reddimus/spc-cpp/spc-cpp
+spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.geojson"
+```
+
+**Direct download:** Choose the [v0.4.20 archive](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.20) ending in `macos-universal.tar.gz` or `Linux-x86_64.tar.gz` (Ubuntu 24.04 x86-64, `libcurl4t64` and `ca-certificates`). Compare `shasum -a 256 FILENAME` (Linux: `sha256sum FILENAME`) with `SHA256SUMS`. Extract and run inside the folder:
 
 ```bash
 bin/spc-outlook -97.34 37.69 --file sample.geojson
@@ -26,7 +34,7 @@ Saved GeoJSON: expired (2026-05-18 12:00Z to 2026-05-19 12:00Z)
 Matches: ENH
 ```
 
-Omit `--file sample.geojson` for Day 1 or replace it with `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. The command rejects expired downloads, not saved files. The UTC period doesn't guarantee the latest issuance. `Matches: none` is not an all-clear.
+Omit `--file` and its path for Day 1 or replace both with `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. The command rejects expired downloads, not saved files. The UTC period doesn't guarantee the latest issuance. `Matches: none` is not an all-clear.
 
 ## Quick start
 
@@ -97,49 +105,48 @@ flowchart LR
 
 ## Install and build
 
-**Source builds:** CMake 3.31+ (`sudo snap install cmake --classic` on Ubuntu 24.04), a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC), and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via the included `vcpkg.json` manifest on Windows).
+For C++ use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC) and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via `vcpkg.json` on Windows).
 
-### Option 1: CMake FetchContent
+### Prebuilt SDK
 
-Add this to `CMakeLists.txt` next to `main.cpp`:
+Save `CMakeLists.txt` next to `main.cpp`. The quick start needs 0.4.20 or a later 0.4.x release. Pre-1.0 minor releases can change the API.
 
 ```cmake
-cmake_minimum_required(VERSION 3.31)
+cmake_minimum_required(VERSION 3.28)
 project(myapp LANGUAGES CXX)
+find_package(spc 0.4.20 REQUIRED)
+add_executable(myapp main.cpp)
+target_link_libraries(myapp PRIVATE spc::spc)
+```
+
+Replace `/your/prefix` with the extracted folder or the output of `brew --prefix spc-cpp`:
+
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/your/prefix
+cmake --build build --parallel
+./build/myapp
+```
+
+### From source
+
+Glaze requires CMake 3.31+ (`sudo snap install cmake --classic` on Ubuntu 24.04). To build with your project, replace the `find_package` line with this block and omit `-DCMAKE_PREFIX_PATH`:
+
+```cmake
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
     GIT_TAG v0.4.20
 )
 FetchContent_MakeAvailable(spc_cpp)
-add_executable(myapp main.cpp)
-target_link_libraries(myapp PRIVATE spc::spc)
 ```
 
-Build and run:
-
-```bash
-cmake -S . -B build
-cmake --build build --parallel
-./build/myapp
-```
-
-### Option 2: Install and `find_package`
-
-Use the extracted archive as `/your/prefix` to skip the source build. Otherwise, build and install from this repository (add `-DSPC_BUILD_CLI=ON` for the command):
+Or install from a checkout for use with `find_package` (add `-DSPC_BUILD_CLI=ON` for the command):
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPC_BUILD_TESTS=OFF
 cmake --build build --parallel
 cmake --install build --prefix /your/prefix
 ```
-
-```cmake
-find_package(spc 0.4.20 REQUIRED)
-target_link_libraries(myapp PRIVATE spc::spc)
-```
-
-Configure your consumer with `-DCMAKE_PREFIX_PATH=/your/prefix`. The quick start needs 0.4.20 or a later 0.4.x release. Pre-1.0 minor releases can change the API.
 
 ### Platform notes
 

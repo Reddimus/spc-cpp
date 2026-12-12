@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Build and run a tiny consumer against an installed spc-cpp and against a
-# FetchContent checkout. The installed consumer asks for the version the
-# README's find_package() line documents, and the FetchContent build also
-# compiles the README's quick start. The README must pin the current version.
+# Build the README and the same executable and shared library both ways.
 set -euo pipefail
 
 source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -88,15 +85,15 @@ status=0
 "$cli" 0 0 --file "$readme" 2>"$scratch_dir/error" || status=$?
 [[ $status == 1 ]] && grep -q '^ParseError:' "$scratch_dir/error" || exit 1
 
-cmake -S "$source_dir/tests/consumer/installed" -B "$scratch_dir/installed" "$@" \
-  -DCMAKE_PREFIX_PATH="$prefix" -DSPC_EXPECTED_VERSION="$documented_version"
-cmake --build "$scratch_dir/installed" --parallel
-"$scratch_dir/installed/spc_installed_consumer"
-
-cmake -S "$source_dir/tests/consumer/fetchcontent" -B "$scratch_dir/fetchcontent" \
-  -DSPC_SOURCE_DIR="$source_dir" -DSPC_QUICK_START="$quick_start"
-cmake --build "$scratch_dir/fetchcontent" --parallel
-"$scratch_dir/fetchcontent/spc_fetchcontent_consumer"
+check_consumer() {
+  local build="$scratch_dir/$1"
+  shift
+  cmake -S "$source_dir/tests/consumer" -B "$build" -DSPC_QUICK_START="$quick_start" "$@"
+  cmake --build "$build" --parallel
+  "$build/spc_consumer"
+}
+check_consumer installed "$@" -DCMAKE_PREFIX_PATH="$prefix" -DSPC_EXPECTED_VERSION="$documented_version"
+check_consumer fetchcontent -DSPC_SOURCE_DIR="$source_dir"
 
 if [[ -n ${SPC_PACKAGE_DIR:-} ]]; then
   mkdir -p "$SPC_PACKAGE_DIR"

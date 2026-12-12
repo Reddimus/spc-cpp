@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.21)
+project(spc-consumer LANGUAGES CXX)
+
+if(SPC_SOURCE_DIR)
+    include(FetchContent)
+    FetchContent_Declare(spc_cpp SOURCE_DIR "${SPC_SOURCE_DIR}")
+    FetchContent_MakeAvailable(spc_cpp)
+    if(TARGET spc_tests OR TARGET example_arcgis OR TARGET spc-outlook)
+        message(FATAL_ERROR "spc-cpp built more than its libraries as a subproject")
+    endif()
+else()
+    find_package(spc ${SPC_EXPECTED_VERSION} REQUIRED)
+endif()
+
+add_executable(spc_consumer main.cpp)
+target_link_libraries(spc_consumer PRIVATE spc::spc)
+
+add_library(spc_shared SHARED shared.cpp)
+set_target_properties(spc_shared PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+target_link_libraries(spc_shared PRIVATE spc::spc)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(spc_shared PRIVATE "LINKER:-z,defs")
+endif()
+
+if(SPC_QUICK_START)
+    add_executable(spc_quick_start "${SPC_QUICK_START}")
+    target_link_libraries(spc_quick_start PRIVATE spc::spc)
+endif()
