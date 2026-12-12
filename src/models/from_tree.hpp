@@ -20,6 +20,7 @@
 #include "spc/models/watch.hpp"
 #include "spc/types.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -30,7 +31,22 @@ struct MapReader {
 	static void append(CategoricalMap& map, const Json& root);
 };
 
-std::string categorical_label(const Json& props);
+struct Category {
+	double dn;
+	std::string_view label;
+	std::uint8_t legacy_severity;
+};
+
+inline constexpr std::array<Category, 6> kCategories{{
+	{2, "TSTM", 1},
+	{3, "MRGL", 1},
+	{4, "SLGT", 2},
+	{5, "ENH", 3},
+	{6, "MDT", 4},
+	{8, "HIGH", 5},
+}};
+using CategoryIterator = decltype(kCategories)::const_iterator;
+CategoryIterator categorical_band(const Json& props);
 
 CategoricalOutlookPayload categorical_from_tree(const Json& root, std::int32_t day_offset,
 												ProjectionBudget* budget = nullptr);

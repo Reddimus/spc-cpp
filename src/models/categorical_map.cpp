@@ -7,6 +7,7 @@
 #include <exception>
 #include <ranges>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace spc {
@@ -14,8 +15,6 @@ namespace {
 
 using detail::Json;
 using Time = std::optional<std::chrono::sys_seconds>;
-
-constexpr std::array<std::string_view, 6> kLabels{"TSTM", "MRGL", "SLGT", "ENH", "MDT", "HIGH"};
 
 bool in_range(LonLat point) {
 	return point.lon >= -180 && point.lon <= 180 && point.lat >= -90 && point.lat <= 90;
@@ -52,6 +51,7 @@ std::vector<Polygon> polygon_rings(const Json& polygon) {
 } // namespace
 
 void detail::MapReader::append(CategoricalMap& map, const Json& root) {
+	static_assert(std::tuple_size_v<decltype(map.bands_)> == kCategories.size());
 	const Json* features = lookup(root, "features");
 	if (json_string(root, "type") != "FeatureCollection" || !features || !features->is_array() ||
 		lookup(root, "error")) {
@@ -63,9 +63,8 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		if (!fields || !geometry || json_string(feature, "type") != "Feature") {
 			throw std::runtime_error("Incomplete categorical feature");
 		}
-		const decltype(kLabels)::const_iterator label =
-			std::ranges::find(kLabels, categorical_label(*fields));
-		if (label == kLabels.end()) {
+		const CategoryIterator band = categorical_band(*fields);
+		if (band == kCategories.end()) {
 			throw std::runtime_error("Unknown categorical label");
 		}
 		const Time issued = timestamp(*fields, "ISSUE", "issue");
@@ -86,7 +85,8 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		if (!coords || !coords->is_array() || coords->get_array().empty()) {
 			throw std::runtime_error("Missing categorical coordinates");
 		}
-		const auto add = [&map, label](const Json& polygon) {
+		const std::size_t index = static_cast<std::size_t>(band - kCategories.begin());
+		const auto add = [&map, index](const Json& polygon) {
 			CategoricalMap::Area area{.rings = polygon_rings(polygon)};
 			for (const LonLat point : area.rings.front()) {
 				area.lower.lon = std::min(area.lower.lon, point.lon);
@@ -94,8 +94,7 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 				area.upper.lon = std::max(area.upper.lon, point.lon);
 				area.upper.lat = std::max(area.upper.lat, point.lat);
 			}
-			map.bands_[static_cast<std::size_t>(label - kLabels.begin())].push_back(
-				std::move(area));
+			map.bands_[index].push_back(std::move(area));
 		};
 		if (type == "Polygon") {
 			add(*coords);
@@ -143,7 +142,7 @@ Result<std::vector<std::string_view>> CategoricalMap::labels_at(LonLat point) co
 	for (std::size_t index = 0; index < bands_.size(); ++index) {
 		if (std::ranges::any_of(bands_[index],
 								[point](const Area& area) { return area.contains(point); })) {
-			labels.push_back(kLabels[index]);
+			labels.push_back(detail::kCategories[index].label);
 		}
 	}
 	return labels;

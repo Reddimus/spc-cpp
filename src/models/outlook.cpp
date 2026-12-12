@@ -8,6 +8,7 @@
 #include "models/from_tree.hpp"
 #include "models/json.hpp"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -17,64 +18,28 @@ using detail::Json;
 
 namespace {
 
-/// NOAA SPC categorical dn band codes (from SPC_wx_outlks MapServer renderer;
-/// 7 is unused).
-std::string label_from_dn(const Json& props) {
-	const double dn = detail::dn_value(props).value_or(0.0);
-	if (dn == 2.0) {
-		return "TSTM";
-	}
-	if (dn == 3.0) {
-		return "MRGL";
-	}
-	if (dn == 4.0) {
-		return "SLGT";
-	}
-	if (dn == 5.0) {
-		return "ENH";
-	}
-	if (dn == 6.0) {
-		return "MDT";
-	}
-	if (dn == 8.0) {
-		return "HIGH";
-	}
-	return {};
+detail::CategoryIterator find_label(std::string_view label) noexcept {
+	return std::ranges::find(detail::kCategories, label, &detail::Category::label);
 }
 
 } // namespace
 
-std::string detail::categorical_label(const Json& props) {
+detail::CategoryIterator detail::categorical_band(const Json& props) {
 	std::string label = first_string(props, {"LABEL", "label"});
 	if (label.empty()) {
-		label = label_from_dn(props);
-		if (label.empty()) {
-			label = first_string(props, {"dn", "DN"});
+		const double dn = dn_value(props).value_or(0.0);
+		const CategoryIterator band = std::ranges::find(kCategories, dn, &Category::dn);
+		if (band != kCategories.end()) {
+			return band;
 		}
+		label = first_string(props, {"dn", "DN"});
 	}
-	return label;
+	return find_label(label);
 }
 
 std::uint8_t severity_from_label(std::string_view label) noexcept {
-	if (label == "TSTM") {
-		return 1; // General thunderstorm (some feeds include this)
-	}
-	if (label == "MRGL") {
-		return 1;
-	}
-	if (label == "SLGT") {
-		return 2;
-	}
-	if (label == "ENH") {
-		return 3;
-	}
-	if (label == "MDT") {
-		return 4;
-	}
-	if (label == "HIGH") {
-		return 5;
-	}
-	return 0;
+	const detail::CategoryIterator band = find_label(label);
+	return band == detail::kCategories.end() ? 0 : band->legacy_severity;
 }
 
 CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::int32_t day_offset,
@@ -92,12 +57,13 @@ CategoricalOutlookPayload detail::categorical_from_tree(const Json& root, std::i
 		if (props == nullptr || geometry == nullptr) {
 			continue;
 		}
-		OutlookFeature of;
-		of.label = categorical_label(*props);
-		of.severity = severity_from_label(of.label);
-		if (of.severity == 0) {
+		const CategoryIterator band = categorical_band(*props);
+		if (band == kCategories.end()) {
 			continue;
 		}
+		OutlookFeature of;
+		of.label = band->label;
+		of.severity = band->legacy_severity;
 		detail::read_outlook_times(*props, of);
 		of.rings = geometry_parser.parse(*geometry);
 		if (!of.rings.empty()) {

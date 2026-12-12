@@ -18,10 +18,20 @@ SETTINGS = "{startOnLoad: true, deterministicIds: true, theme: matchMedia('(pref
 with open(sys.argv[1], encoding="utf-8") as readme:
     text = readme.read()
 ref = os.getenv("SPC_DOCS_VERSION") or "main"
-text = text.replace("## Install and build\n", "## Install and build {#install-and-build}\n")
+for heading in ("Install and build", "Supported products"):
+    anchor = heading.lower().replace(" ", "-")
+    text = text.replace(f"## {heading}\n", f"## {heading} {{#{anchor}}}\n")
+text = re.sub(
+    r"^\[([^\]]+)\]\(https://reddimus\.github\.io/spc-cpp/maps\.mp4\)$",
+    lambda link: '\\htmlonly\n<video controls playsinline preload="none" poster="storm.webp" '
+    f'src="maps.mp4" aria-label="{html.escape(link[1])}" style="max-width:100%;height:auto">'
+    f'<a href="maps.mp4">{html.escape(link[1])}</a></video>\n\\endhtmlonly',
+    text, flags=re.M,
+)
 text = re.sub(
     r"!\[([^\]]+)\]\(docs/assets/([\w.-]+)\)",
-    lambda image: f'<img src="{image[2]}" alt="{html.escape(image[1])}" style="max-width:100%;height:auto">',
+    lambda image: f'<a href="{image[2]}"><img src="{image[2]}" alt="{html.escape(image[1])}" '
+    'style="max-width:100%;height:auto"></a>',
     text,
 )
 text = re.sub(r"```mermaid\n(.*?)```", r'\\htmlonly\n<pre class="mermaid">\n\1</pre>\n\\endhtmlonly', text, flags=re.S)

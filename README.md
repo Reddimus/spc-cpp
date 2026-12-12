@@ -5,17 +5,22 @@
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/cpp/23)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A C++23 library for reading NOAA Storm Prediction Center (SPC) outlooks, watches, mesoscale discussions and local storm reports. No API key required. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/). The maps here are saved examples, not live warnings.
+Check a location against a NOAA Storm Prediction Center (SPC) outlook from the terminal or C++23. No API key required. These maps are saved examples, not live warnings. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/).
+
+[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.20 reference](https://reddimus.github.io/spc-cpp/v0.4.20/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
-**Why only enhanced risk?** Wichita falls inside the orange enhanced (`ENH`) area, in a hole in the yellow slight (`SLGT`) area. `CategoricalMap` excludes the hole. The older `point_in_feature` checks outer rings only and reports both. Points exactly on an edge can go either way.
+**What did the map show for Wichita?** Enhanced risk (`ENH`). The orange area sits in a hole in the yellow slight-risk (`SLGT`) area, so the city matches only orange. Here's the result from the saved map:
 
-[Install](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.20 reference](https://reddimus.github.io/spc-cpp/v0.4.20/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+```text
+Saved GeoJSON: expired (2026-05-18 12:00Z to 2026-05-19 12:00Z)
+Matches: ENH
+```
 
 ## Try the map without writing C++
 
-**Homebrew (macOS 13.4+, Intel or Apple silicon):** Install the prebuilt command and SDK from this repository and try the saved Wichita map:
+**macOS 13.4+ with Homebrew** (Intel or Apple silicon): paste these commands into Terminal to reproduce the result:
 
 ```bash
 brew tap reddimus/spc-cpp https://github.com/Reddimus/spc-cpp
@@ -23,18 +28,13 @@ brew install reddimus/spc-cpp/spc-cpp
 spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.geojson"
 ```
 
-**Direct download:** Choose the [v0.4.20 archive](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.20) ending in `macos-universal.tar.gz` or `Linux-x86_64.tar.gz` (Ubuntu 24.04 x86-64, `libcurl4t64` and `ca-certificates`). Compare `shasum -a 256 FILENAME` (Linux: `sha256sum FILENAME`) with `SHA256SUMS`. Extract and run inside the folder:
+**Direct download:** Get the [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.20/spc-cpp-0.4.20-macos-universal.tar.gz) or [Ubuntu 24.04 x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.20/spc-cpp-0.4.20-Linux-x86_64.tar.gz) archive. Ubuntu needs `libcurl4t64` and `ca-certificates`. Compare `shasum -a 256 FILENAME` (Linux: `sha256sum FILENAME`) with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.20/SHA256SUMS). Extract it and run inside the extracted folder:
 
 ```bash
 bin/spc-outlook -97.34 37.69 --file sample.geojson
 ```
 
-```text
-Saved GeoJSON: expired (2026-05-18 12:00Z to 2026-05-19 12:00Z)
-Matches: ENH
-```
-
-Omit `--file` and its path for Day 1 or replace both with `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. The command rejects expired downloads, not saved files. The UTC period doesn't guarantee the latest issuance. `Matches: none` is not an all-clear.
+For help, use `spc-outlook --help` (`bin/spc-outlook --help` in the archive). For a live outlook, replace `--file` and its path with `--day 1`, `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. The command rejects expired downloads, not saved files. The UTC period doesn't guarantee the latest issuance. `Matches: none` is not an all-clear.
 
 ## Quick start
 
@@ -66,10 +66,26 @@ Reuse the map for other locations. `Highest match: none` means the lookup succee
 
 ## Supported products
 
-<details>
-<summary>Show four example maps (9-second looping animation)</summary>
+[Play the four saved maps (16 seconds, silent)](https://reddimus.github.io/spc-cpp/maps.mp4)
 
-![Day 1 storm categories, wind probabilities, fire risk, then archived watches and storm reports](docs/assets/products-demo.gif)
+<details>
+<summary>Read the maps at your own pace</summary>
+
+**Storm categories.** On May 17, 2026, the highest category shown over the Plains was enhanced. The colors describe risk levels, not storm reports.
+
+![General thunderstorms across much of the US, with marginal, slight and enhanced risk over the Plains](docs/assets/storm.webp)
+
+**Wind.** The same day's wind outlook shows probabilities instead of categories. A value of `0.30` in the response means 30%.
+
+![Wind probability rises from 5% to 15% to 30% toward the center of the Plains outlook](docs/assets/wind.webp)
+
+**Fire weather.** The pink area marks extremely critical conditions, not the location of a fire.
+
+![Elevated fire weather in California and the Southwest, with critical and extremely critical areas in the southern Plains](docs/assets/fire.webp)
+
+**Watches and reports.** On April 26, 2024, the archive shows three tornado watches. Dots are local reports, including some outside those watch areas.
+
+![Three outlined watch areas across the central US with tornado, hail, wind and other reports](docs/assets/reports.webp)
 
 </details>
 
@@ -156,7 +172,12 @@ cmake --install build --prefix /your/prefix
 
 ## Errors and offline parsing
 
-`query_categorical_map`, `StaticFeedClient::day_categorical_map` and `spc::parse_categorical_map(body)` (complete SPC GeoJSON) return `Result<CategoricalMap>`. Check `map->validity_at(time)` for an upcoming, in-effect, expired or unknown UTC period. `labels_at` returns distinct matches in increasing order (`TSTM` before `MRGL`). Invalid coordinates fail rather than returning an empty list.
+For point lookups, use `query_categorical_map`, `StaticFeedClient::day_categorical_map` or `spc::parse_categorical_map(body)` (complete SPC GeoJSON). All return `Result<CategoricalMap>`. Check `map->validity_at(time)` for an upcoming, in-effect, expired or unknown UTC period. Invalid coordinates fail. Exact polygon edges can go either way.
+
+| Day 1–3 lookup | Saved Wichita result | Risk order |
+| --- | --- | --- |
+| `CategoricalMap::labels_at` excludes holes | `ENH` | Distinct matches, lowest first (`TSTM` before `MRGL`) |
+| `point_in_feature` checks outer rings only | `SLGT` and `ENH` | `TSTM` and `MRGL` both have severity 1 |
 
 Client calls return `spc::Result<T>` (`std::expected<T, spc::Error>`) and never throw on network or data errors.
 
