@@ -140,7 +140,7 @@ flowchart LR
 
 For C++ use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC) and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via `vcpkg.json` on Windows).
 
-### Prebuilt SDK
+### CMake project
 
 Save `CMakeLists.txt` next to `main.cpp`. The quick start needs 0.4.20 or a later 0.4.x release. Pre-1.0 minor releases can change the API.
 
@@ -152,12 +152,40 @@ add_executable(myapp main.cpp)
 target_link_libraries(myapp PRIVATE spc::spc)
 ```
 
+### Prebuilt SDK
+
 Replace `/your/prefix` with the extracted folder or the output of `brew --prefix spc-cpp`. On Windows, see the [platform notes](#platform-notes) first.
 
 ```bash
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/your/prefix
 cmake --build build --parallel
 ./build/myapp
+```
+
+### vcpkg
+
+To build the SDK and its dependencies with your own compiler, use the project's Git registry. Save this `vcpkg.json` next to `CMakeLists.txt`. Replace `COMMIT` with the first field from `git ls-remote https://github.com/Reddimus/spc-cpp.git refs/heads/main`. Keep that commit pinned until you want to update.
+
+```json
+{
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": ["spc-cpp"],
+  "vcpkg-configuration": {
+    "registries": [{
+      "kind": "git",
+      "repository": "https://github.com/Reddimus/spc-cpp.git",
+      "baseline": "COMMIT",
+      "packages": ["spc-cpp"]
+    }]
+  }
+}
+```
+
+Replace `<vcpkg>` with your vcpkg checkout. Use a fresh build directory without `CMAKE_PREFIX_PATH`:
+
+```bash
+cmake -S . -B build-vcpkg "-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake" -DCMAKE_BUILD_TYPE=Release
+cmake --build build-vcpkg --config Release
 ```
 
 ### From source

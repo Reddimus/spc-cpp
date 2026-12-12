@@ -1,0 +1,4 @@
+spc-cpp provides the CMake target spc::spc:
+
+    find_package(spc CONFIG REQUIRED)
+    target_link_libraries(main PRIVATE spc::spc)

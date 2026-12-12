@@ -202,9 +202,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vcpkg-cache
-          key: vcpkg-${{ runner.arch }}-windows-cli-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-${{ runner.arch }}-windows-cli-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json', 'ports/spc-cpp/**') }}
           restore-keys: vcpkg-${{ runner.arch }}-windows-cli-
-      - name: Test MSVC and the extracted Windows SDK and CLI
+      - name: Test MSVC, extracted SDK and CLI, and vcpkg registry
         run: ./.github/scripts/test-windows.ps1
 
   markdown-lint:

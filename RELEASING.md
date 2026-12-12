@@ -65,5 +65,5 @@ spots do not accumulate across releases.
    git push origin vX.Y.Z
    ```
 
-5. Verify `.github/workflows/release.yml` publishes the expected assets and
-   update `Formula/` when cutting a stable Homebrew release.
+5. Verify `.github/workflows/release.yml` publishes the expected assets. For a
+   stable release, [update Homebrew and vcpkg](CONTRIBUTING.md#pull-requests-and-releasing).

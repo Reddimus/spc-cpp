@@ -70,3 +70,32 @@ Copy-Item "$prefix/vcpkg.json" consumer
 cmake -S consumer -B downstream @sdk "-DCMAKE_PREFIX_PATH:PATH=$prefix" "-DSPC_EXPECTED_VERSION=$version"
 cmake --build downstream --config Release --parallel 4
 & ./downstream/Release/spc_consumer.exe
+
+if (!$env:SPC_PACKAGE_TAG) {
+    $entry = (Get-Content versions/s-/spc-cpp.json -Raw | ConvertFrom-Json).versions[0]
+    if ($entry.'git-tree' -cne (git rev-parse HEAD:ports/spc-cpp)) { throw 'Stale vcpkg port tree' }
+    $pin = (Get-Content versions/baseline.json -Raw | ConvertFrom-Json).default.'spc-cpp'
+    if ($pin.baseline -cne $entry.version -or $pin.'port-version' -ne $entry.'port-version') {
+        throw 'Stale vcpkg baseline'
+    }
+
+    $block = [regex]::Match((Get-Content README.md -Raw), '```json\s+([^`]*"vcpkg-configuration"[^`]*)```')
+    $manifest = $block.Groups[1].Value | ConvertFrom-Json
+    $registry = $manifest.'vcpkg-configuration'.registries | Select-Object -First 1
+    if ($manifest.'builtin-baseline' -cne $baseline -or $registry.baseline -cne 'COMMIT' -or
+        $registry.repository -cne 'https://github.com/Reddimus/spc-cpp.git') {
+        throw 'Invalid README vcpkg manifest'
+    }
+    $registry.repository = [uri]::new($PWD.Path).AbsoluteUri
+    $registry.baseline = git rev-parse HEAD
+
+    git fetch --quiet --no-tags --depth 1 origin "refs/tags/v$($entry.version)"
+    git archive --output=stable.zip FETCH_HEAD:tests/consumer
+    Expand-Archive stable.zip stable
+    $manifest | ConvertTo-Json -Depth 10 | Set-Content stable/vcpkg.json
+    cmake -S stable -B registry @sdk "-DSPC_EXPECTED_VERSION=$($entry.version)"
+    foreach ($config in 'Debug', 'Release') {
+        cmake --build registry --config $config --parallel 4
+        & "./registry/$config/spc_consumer.exe"
+    }
+}
