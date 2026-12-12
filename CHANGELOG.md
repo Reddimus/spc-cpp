@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Install the C++ SDK and its dependencies from the project's vcpkg Git registry.
+
 ## [0.4.24] - 2026-12-11
 
 ### Added

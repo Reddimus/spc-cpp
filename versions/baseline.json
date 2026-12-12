@@ -1,0 +1,8 @@
+{
+  "default": {
+    "spc-cpp": {
+      "baseline": "0.4.24",
+      "port-version": 0
+    }
+  }
+}

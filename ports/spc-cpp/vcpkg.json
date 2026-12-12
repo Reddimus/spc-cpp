@@ -1,0 +1,19 @@
+{
+  "name": "spc-cpp",
+  "version": "0.4.24",
+  "description": "C++23 client for NOAA Storm Prediction Center products",
+  "homepage": "https://github.com/Reddimus/spc-cpp",
+  "license": "MIT",
+  "supports": "(windows & !uwp & !mingw) | linux | osx",
+  "dependencies": [
+    "curl",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}
