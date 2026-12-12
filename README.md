@@ -262,7 +262,7 @@ Run `make run-` followed by an [example](examples/) name: `parse_outlook` (offli
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a dev environment and run checks, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a dev environment and run checks, [RELEASING.md](RELEASING.md) for the release process and quality bar, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
 ## License
 
