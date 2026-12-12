@@ -6,8 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.21] - 2026-12-11
+
 ### Added
 
+- Download the Windows x64 SDK and `spc-outlook` together. The ZIP includes
+  curl, zlib and the saved example. Use the x64 Visual C++ v14 Redistributable.
 - Install the prebuilt macOS command and C++ SDK with Homebrew from this repository.
 
 ### Documentation
