@@ -30,6 +30,10 @@ static int print_category(const spc::StaticFeedClient& client, std::int32_t day)
 		std::cerr << "Day " << day << ": ";
 		return failure(map.error());
 	}
+	if (map->empty()) {
+		std::cout << "Day " << day << ": empty map (validity unknown)\n";
+		return 0;
+	}
 	const sys_seconds now = floor<seconds>(system_clock::now());
 	if (!map->issued_at() || *map->issued_at() > now || !map->valid_until() ||
 		*map->valid_until() <= now) {
@@ -131,8 +135,8 @@ int main(int argc, char** argv) {
 	for (std::int32_t day = 4; day <= 8; ++day) {
 		const spc::Result<spc::Day48Map> map = client.day4_8_map(day);
 		if (!map) {
-			std::cerr << "Day " << day << ": " << map.error().message << '\n';
-			status = 1;
+			std::cerr << "Day " << day << ": ";
+			status |= failure(map.error());
 		} else {
 			status |= print_point(*map, kWichita, "Wichita");
 		}

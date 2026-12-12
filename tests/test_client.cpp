@@ -252,7 +252,7 @@ TEST(Day48Map, SelectsTheArchiveSlotWithoutSubstitutingOtherIssues) {
 	update["features"][0]["properties"]["LABEL"] = "Predictability Too Low";
 	const HttpResponse morning{200, std::string{kQuietDay4}, {}};
 	const HttpResponse evening{200, glz::write_json(update).value(), {}};
-	transport->responses = {morning, evening, {404, "", {}}, morning, evening, morning};
+	transport->responses = {morning, evening, {404, "", {}}, morning, evening, morning, evening};
 	const StaticFeedClient client{transport};
 	const auto fetch = [&](Day48Cycle cycle) { return client.archived_day4_8_map(4, date, cycle); };
 	EXPECT_FALSE(client.archived_day4_8_map(9, date, Day48Cycle::Daily));
@@ -278,6 +278,7 @@ TEST(Day48Map, SelectsTheArchiveSlotWithoutSubstitutingOtherIssues) {
 				  return client.archived_day4_8_map(4, December / 3 / 2026, Day48Cycle::Daily);
 			  }),
 			  ErrorCode::ParseError);
+	EXPECT_TRUE(fetch(Day48Cycle::Daily));
 }
 
 TEST(Day48Map, ReturnsHighestDrawnProbabilityExcludingHolesButKeepingIslands) {
