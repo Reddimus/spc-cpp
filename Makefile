@@ -85,8 +85,8 @@ bench:
 	@$(CMAKE) --build build-bench -j$(NPROC)
 	@./build-bench/benchmarks/spc_benchmarks $(BENCH_ARGS)
 
-# Reports on the library's own sources only. lcov 2.0 rejects the function end
-# lines GCC 15 records for some GoogleTest macros in the test files.
+# lcov 2.0 rejects the function end lines GCC 15 records for some GoogleTest
+# macros in the test files.
 coverage:
 	@$(CMAKE) -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DSPC_ENABLE_COVERAGE=ON
 	@$(CMAKE) --build build-coverage -j$(NPROC)

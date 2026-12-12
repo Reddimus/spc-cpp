@@ -42,7 +42,9 @@ bin/spc-outlook -97.34 37.69 --file sample.geojson
 
 **Prefer step-by-step prompts?** In the same folder, run `bin/spc-outlook --guide` (`./bin/spc-outlook.exe --guide` in PowerShell). Enter `file`, `sample.geojson`, `-97.34` and `37.69` on separate lines. The guide prints `Highest match: Enhanced risk (ENH)`. Leave any answer blank to cancel.
 
-For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and its path with `--day 1`, `--day 2` or `--day 3`. Use `--help` for options. NOAA receives a map request, not your **longitude, latitude**. The command rejects expired downloads. Use `--file` to inspect a saved map offline, never as proof of current conditions. `Matches: none` is not an all-clear.
+For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and its path with `--day 1`, `--day 2` or `--day 3`. NOAA receives a map request, not your **longitude, latitude**. The command rejects expired downloads. `Matches: none` is not an all-clear.
+
+**If a download fails or has expired** (current checkout), type `retry` in the guide or `file` to inspect a saved map at the same location. The guide shows the issue time and age when available. A saved map cannot confirm current conditions: the live lookup still exits `1`. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
 
 ## Quick start
 

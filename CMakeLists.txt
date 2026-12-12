@@ -140,7 +140,7 @@ endif()
 add_subdirectory(src)
 
 if(SPC_BUILD_CLI)
-    add_executable(spc-outlook src/cli.cpp)
+    add_executable(spc-outlook src/main.cpp src/cli.cpp)
     target_link_libraries(spc-outlook PRIVATE spc::spc)
     spc_set_warnings(spc-outlook)
     if(SPC_INSTALL)
