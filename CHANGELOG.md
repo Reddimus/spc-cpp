@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.25.
+  Homebrew includes `spc-static-feed` and its offline Day 4 example.
+
 ## [0.4.25] - 2026-12-12
 
 ### Fixed
