@@ -73,26 +73,28 @@ cmake --build downstream --config Release --parallel 4
 
 if (!$env:SPC_PACKAGE_TAG) {
     $entry = (Get-Content versions/s-/spc-cpp.json -Raw | ConvertFrom-Json).versions[0]
-    if ($entry.'git-tree' -cne (git rev-parse HEAD:ports/spc-cpp)) { throw 'Stale vcpkg port tree' }
-    $pin = (Get-Content versions/baseline.json -Raw | ConvertFrom-Json).default.'spc-cpp'
-    if ($pin.baseline -cne $entry.version -or $pin.'port-version' -ne $entry.'port-version') {
-        throw 'Stale vcpkg baseline'
-    }
-
-    $block = [regex]::Match((Get-Content README.md -Raw), '```json\s+([^`]*"vcpkg-configuration"[^`]*)```')
-    $manifest = $block.Groups[1].Value | ConvertFrom-Json
-    $registry = $manifest.'vcpkg-configuration'.registries | Select-Object -First 1
-    if ($manifest.'builtin-baseline' -cne $baseline -or $registry.baseline -cne 'COMMIT' -or
+    $ref = "refs/tags/v$($entry.version)"
+    git fetch --quiet --no-tags --depth 1 origin "${ref}:${ref}"
+    python tools/package_starter.py
+    Expand-Archive build-docs/html/spc-starter.zip .
+    $manifest = Get-Content spc-starter/vcpkg.json -Raw | ConvertFrom-Json
+    $registry = $manifest.'vcpkg-configuration'.registries[0]
+    if ((Get-FileHash spc-starter/vcpkg.json).Hash -ne (Get-FileHash build-docs/html/vcpkg.json).Hash -or
+        $manifest.'builtin-baseline' -cne $baseline -or $registry.baseline -cne (git rev-parse HEAD) -or
         $registry.repository -cne 'https://github.com/Reddimus/spc-cpp.git') {
-        throw 'Invalid README vcpkg manifest'
+        throw 'Invalid starter manifest'
     }
-    $registry.repository = [uri]::new($PWD.Path).AbsoluteUri
-    $registry.baseline = git rev-parse HEAD
+    if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REPOSITORY -cne 'Reddimus/spc-cpp') {
+        $registry.repository = [uri]::new($PWD.Path).AbsoluteUri
+        $manifest | ConvertTo-Json -Depth 10 | Set-Content spc-starter/vcpkg.json
+    }
+    $env:VCPKG_ROOT = $vcpkg
+    cmake -S spc-starter --preset vcpkg -A $platform
+    cmake --build spc-starter/build --config Release --parallel 4
 
-    git fetch --quiet --no-tags --depth 1 origin "refs/tags/v$($entry.version)"
-    git archive --output=stable.zip FETCH_HEAD:tests/consumer
+    git archive --output=stable.zip "${ref}:tests/consumer"
     Expand-Archive stable.zip stable
-    $manifest | ConvertTo-Json -Depth 10 | Set-Content stable/vcpkg.json
+    Copy-Item spc-starter/vcpkg.json stable
     cmake -S stable -B registry @sdk "-DSPC_EXPECTED_VERSION=$($entry.version)"
     foreach ($config in 'Debug', 'Release') {
         cmake --build registry --config $config --parallel 4

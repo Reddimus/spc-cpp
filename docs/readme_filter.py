@@ -18,7 +18,7 @@ SETTINGS = "{startOnLoad: true, deterministicIds: true, theme: matchMedia('(pref
 with open(sys.argv[1], encoding="utf-8") as readme:
     text = readme.read()
 ref = os.getenv("SPC_DOCS_VERSION") or "main"
-for heading in ("## Install and build", "## Supported products", "### Platform notes"):
+for heading in ("## Install and build", "## Supported products", "### Platform notes", "### vcpkg"):
     anchor = heading.lstrip("# ").lower().replace(" ", "-")
     text = text.replace(f"{heading}\n", f"{heading} {{#{anchor}}}\n")
 text = re.sub(

@@ -131,7 +131,7 @@ flowchart LR
 ```
 
 - **Pull requests:** Branch from `main`, use a conventional-commit title (e.g., `fix(api): ...`), record user-visible changes under `[Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), and ensure CI passes before squash-merging.
-- **vcpkg:** Keep `builtin-baseline` in `vcpkg.json` and the README in sync. Windows CI tests the registry with the published tag's consumer, independently of unreleased API changes.
+- **vcpkg:** With the registry release tag fetched, `python3 tools/package_starter.py` writes the starter ZIP and manifest to `build-docs/html`. It uses the tag's quick start, the registry at `HEAD` and the root `vcpkg.json` dependency baseline. Windows CI builds the extracted project and the tag's consumer against the checkout on PRs and the public registry on `main`.
 - **Releasing:**
   1. Open a PR updating [`include/spc/version.hpp`](include/spc/version.hpp), dating a `[X.Y.Z] - YYYY-MM-DD` section in [`CHANGELOG.md`](CHANGELOG.md), and updating the reference, downloads, `GIT_TAG` (and `find_package` on minor bumps) in [`README.md`](README.md). Verify with `make test-consumers`.
   2. After merging, tag `main` (`git tag -s vX.Y.Z -m "Release X.Y.Z" && git push origin vX.Y.Z`). The release workflow validates the tag against `version.hpp`, runs tests and consumer checks, and publishes the matching changelog notes. The docs workflow then adds the release's API reference at `https://reddimus.github.io/spc-cpp/vX.Y.Z/`.

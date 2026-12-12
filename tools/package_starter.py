@@ -1,0 +1,72 @@
+"""Package the registry release's quick start for GitHub Pages."""
+
+import json
+from pathlib import Path
+import re
+import subprocess
+from zipfile import ZipFile, ZipInfo
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], encoding="utf-8")
+
+
+def encode(data):
+    return json.dumps(data, indent=2) + "\n"
+
+
+def quick_start(readme, source):
+    files = {}
+    for name, language, marker in [("main.cpp", "cpp", "int main("),
+                                   ("CMakeLists.txt", "cmake", "find_package(spc ")]:
+        blocks = re.findall(rf"^```{language}\n(.*?)^```$", readme, re.M | re.S)
+        matches = [block for block in blocks if marker in block]
+        if len(matches) != 1:
+            raise SystemExit(f"{source}: expected one {language} block containing {marker!r}")
+        files[name] = matches[0]
+    return files
+
+
+entry = json.loads(Path("versions/s-/spc-cpp.json").read_bytes())["versions"][0]
+pin = json.loads(Path("versions/baseline.json").read_bytes())["default"]["spc-cpp"]
+if entry["git-tree"] != git("rev-parse", "HEAD:ports/spc-cpp").strip():
+    raise SystemExit("Stale vcpkg port tree")
+if pin["baseline"] != entry["version"] or pin["port-version"] != entry["port-version"]:
+    raise SystemExit("Stale vcpkg baseline")
+
+tag = "refs/tags/v" + entry["version"]
+quick_start(Path("README.md").read_text(encoding="utf-8"), "README.md")
+released = quick_start(git("show", tag + ":README.md"), tag + ":README.md")
+manifest = encode({
+    "builtin-baseline": json.loads(Path("vcpkg.json").read_bytes())["builtin-baseline"],
+    "dependencies": ["spc-cpp"],
+    "vcpkg-configuration": {"registries": [{
+        "kind": "git",
+        "repository": "https://github.com/Reddimus/spc-cpp.git",
+        "baseline": git("rev-parse", "HEAD").strip(),
+        "packages": ["spc-cpp"],
+    }]},
+})
+presets = encode({
+    "version": 3,
+    "configurePresets": [{
+        "name": "vcpkg",
+        "binaryDir": "${sourceDir}/build",
+        "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"},
+    }],
+})
+output = Path("build-docs/html")
+output.mkdir(parents=True, exist_ok=True)
+(output / "vcpkg.json").write_bytes(manifest.encode())
+with ZipFile(output / "spc-starter.zip", "w") as archive:
+    for name, content in {
+        **released,
+        "CMakePresets.json": presets,
+        "vcpkg.json": manifest,
+        "LICENSE": git("show", tag + ":LICENSE"),
+    }.items():
+        info = ZipInfo("spc-starter/" + name)
+        info.create_system = 3
+        info.external_attr = 0o100644 << 16
+        archive.writestr(info, content)

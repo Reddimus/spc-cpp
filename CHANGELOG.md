@@ -8,7 +8,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Install the C++ SDK and its dependencies from the project's vcpkg Git registry.
+- Build the C++ quick start from a starter ZIP or add the SDK to an existing
+  project with a pinned vcpkg manifest. Both use the project's Git registry.
 
 ## [0.4.24] - 2026-12-11
 

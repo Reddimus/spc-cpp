@@ -43,6 +43,8 @@ jobs:
         run: make docs
         env:
           SPC_DOCS_VERSION: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
+      - name: Package the pinned C++ starter and manifest
+        run: python3 tools/package_starter.py
       # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
       # existed are skipped.
       - name: Add each release
