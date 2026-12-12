@@ -8,8 +8,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Build the C++ quick start from a starter ZIP or add the SDK to an existing
-  project with a pinned vcpkg manifest. Both use the project's Git registry.
+- Build the C++ starter ZIP with system libcurl or vcpkg. Existing projects
+  can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
 
 ## [0.4.24] - 2026-12-11
 

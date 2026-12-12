@@ -55,6 +55,7 @@ lint:
 test-tools:
 	@python3 tools/test_install_hooks.py
 	@python3 tools/test_cpp_auto_audit.py
+	@python3 tools/test_package_starter.py
 
 lint-md:
 	$(MARKDOWNLINT) "**/*.md"

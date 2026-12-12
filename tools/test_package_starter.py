@@ -1,0 +1,78 @@
+import json
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+
+SCRIPT = Path(__file__).resolve().with_name("package_starter.py")
+FIND = "find_package(spc 1.2.0 REQUIRED)"
+DIGEST = "ab" * 64
+PORT = 'REPO Reddimus/spc-cpp\n    REF "v${VERSION}"\n    SHA512 ' + DIGEST + "\n"
+
+
+class StarterTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(directory.name)
+        Path("versions/s-").mkdir(parents=True)
+        Path("versions/s-/spc-cpp.json").write_bytes(
+            b'{"versions":[{"version":"1.2.3","port-version":0,"git-tree":"tree"}]}')
+        Path("versions/baseline.json").write_bytes(b'{"default":{"spc-cpp":{"baseline":"1.2.3","port-version":0}}}')
+        Path("vcpkg.json").write_bytes(b'{"builtin-baseline":"builtin"}')
+        Path("README.md").write_bytes((SCRIPT.parents[1] / "README.md").read_bytes())
+
+    def package(self, port=PORT, find=FIND):
+        sources = {
+            "HEAD:ports/spc-cpp": "tree",
+            "HEAD:ports/spc-cpp/portfile.cmake": port + "REPO stephenberry/glaze\nREF v9\nSHA512 " + "f" * 128,
+            "refs/tags/v1.2.3:README.md": f"```cpp\nint main() {{}}\n```\n```cmake\n{find}\n```",
+            "refs/tags/v1.2.3:LICENSE": "license",
+            "HEAD": "head",
+        }
+        with patch("subprocess.check_output", side_effect=lambda args, encoding: sources[args[-1]]):
+            runpy.run_path(str(SCRIPT))
+
+    def test_release_contents(self):
+        self.package()
+        output = Path("build-docs/html")
+        with ZipFile(output / "spc-starter.zip") as archive:
+            names = ["main.cpp", "CMakeLists.txt", "CMakePresets.json", "spc.cmake", "vcpkg.json", "LICENSE"]
+            self.assertCountEqual(archive.namelist(), ["spc-starter/" + name for name in names])
+            for entry in archive.infolist():
+                self.assertEqual(entry.external_attr >> 16, 0o100644)
+            for name in ("spc.cmake", "vcpkg.json"):
+                self.assertEqual(archive.read("spc-starter/" + name), (output / name).read_bytes())
+            self.assertEqual(archive.read("spc-starter/main.cpp"), b"int main() {}\n")
+            cmake = archive.read("spc-starter/CMakeLists.txt").decode()
+            self.assertIn("include(spc.cmake)", cmake)
+            self.assertIn(FIND, cmake)
+            system, vcpkg = json.loads(archive.read("spc-starter/CMakePresets.json"))["configurePresets"]
+            self.assertEqual([system["name"], vcpkg["name"]], ["system", "vcpkg"])
+            self.assertNotEqual(system["binaryDir"], vcpkg["binaryDir"])
+            self.assertEqual(system["cacheVariables"]["SPC_FETCH_SDK"], "ON")
+            self.assertEqual(system.get("condition"),
+                             {"type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows"})
+        hook = (output / "spc.cmake").read_text(encoding="utf-8")
+        self.assertIn("URL https://github.com/Reddimus/spc-cpp/archive/refs/tags/v1.2.3.tar.gz", hook)
+        self.assertIn("URL_HASH SHA512=" + DIGEST, hook)
+        self.assertIn("DOWNLOAD_EXTRACT_TIMESTAMP FALSE", hook)
+
+    def test_rejects_bad_source_pin(self):
+        for port in ("", PORT[:-2] + "\n", PORT * 2, "# " + PORT, PORT.rstrip() + "-bad\n"):
+            with self.subTest(port=port), self.assertRaisesRegex(SystemExit, "one spc-cpp source hash"):
+                self.package(port=port)
+
+    def test_rejects_bad_package_lookup(self):
+        for find in ("find_package(spc REQUIRED)", "find_package(spc 1..2 REQUIRED)", FIND + "\n" + FIND):
+            with self.subTest(find=find), self.assertRaisesRegex(SystemExit, "one versioned find_package"):
+                self.package(find=find)
+
+
+if __name__ == "__main__":
+    unittest.main()
