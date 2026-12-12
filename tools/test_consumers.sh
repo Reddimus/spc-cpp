@@ -15,7 +15,13 @@ fi
 
 version=$(sed -nE 's/^#define SPC_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)$/\2/p' \
   "$source_dir/include/spc/version.hpp" | paste -sd . -)
-tag=${SPC_PACKAGE_TAG:-v$version}
+preview=${SPC_PREVIEW_SHA:-}
+if [[ -n $preview && -n ${SPC_PACKAGE_TAG:-} ]]; then
+  echo 'A preview cannot be a release package' >&2
+  exit 1
+fi
+build_version=$version${preview:+-preview.g$preview}
+tag=${SPC_PACKAGE_TAG:-v$build_version}
 if [[ ${tag%%-*} != "v$version" || ! $tag =~ ^v[0-9.]+(-[a-zA-Z0-9.-]+)?$ ]]; then
   echo "Package tag must match v$version, optionally with a prerelease suffix" >&2
   exit 1
@@ -41,10 +47,15 @@ if [[ $(uname -s) == Darwin && -n ${SPC_PACKAGE_DIR:-} ]]; then
   set -- '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.4
 fi
 cmake -S "$source_dir" -B "$scratch_dir/sdk" -DCMAKE_BUILD_TYPE=Release "$@" \
-  -DCMAKE_INSTALL_PREFIX="$scratch_dir/prefix" -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF \
+  -DCMAKE_INSTALL_PREFIX="$scratch_dir/prefix" -DSPC_BUILD_TESTS=OFF \
+  -DSPC_PREVIEW_SHA="$preview" -DSPC_BUILD_EXAMPLES:BOOL="${preview:+ON}" \
   -DSPC_BUILD_CLI=ON -DSPC_WARNINGS_AS_ERRORS=ON
-cmake --build "$scratch_dir/sdk" --parallel
+cmake --build "$scratch_dir/sdk" --parallel --target spc-outlook ${preview:+example_static_feed}
 cmake --install "$scratch_dir/sdk"
+if [[ -n $preview ]]; then
+  cp "$scratch_dir/sdk/examples/example_static_feed" "$scratch_dir/prefix/bin/spc-static-feed"
+  cp "$source_dir/tests/fixtures/day4prob.nolyr.geojson" "$scratch_dir/prefix/day4.geojson"
+fi
 
 if [ -e "$scratch_dir/prefix/include/glaze" ]; then
   echo "the install must not ship Glaze headers" >&2
@@ -66,14 +77,21 @@ for license in LICENSE glaze-LICENSE; do
 done
 if [[ $platform == macos-universal ]]; then
   for arch in arm64 x86_64; do
-    for binary in "$cli" "$prefix"/lib/libspc_*.a; do
+    for binary in "$prefix"/bin/* "$prefix"/lib/libspc_*.a; do
       lipo "$binary" -verify_arch "$arch"
       otool -arch "$arch" -l "$binary" | awk '$1 == "minos" { seen=1; if ($2 != "13.4") bad=1 } END { exit !seen || bad }'
     done
-    libs=$(otool -arch "$arch" -L "$cli")
-    grep -q '/usr/lib/libcurl.4.dylib ' <<<"$libs"
-    awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { exit 1 }' <<<"$libs"
+    for binary in "$prefix"/bin/*; do
+      libs=$(otool -arch "$arch" -L "$binary")
+      grep -q '/usr/lib/libcurl.4.dylib ' <<<"$libs"
+      awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { exit 1 }' <<<"$libs"
+    done
   done
+fi
+if [[ -n $preview ]]; then
+  feed="$prefix/bin/spc-static-feed"
+  "$feed" --version | grep -Fx "$build_version"
+  "$feed" "$prefix/day4.geojson" | grep -Fx 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa'
 fi
 sample=$("$cli" -97.34 37.69 --file "$prefix/sample.geojson")
 grep -F '2026-05-18 12:00Z to 2026-05-19 12:00Z' <<<"$sample"
@@ -95,18 +113,18 @@ status=0
 [[ $status == 1 ]] && grep -q '^ParseError:' "$scratch_dir/error" || exit 1
 
 check_consumer() {
-  local build="$scratch_dir/$1"
-  shift
+  local build="$scratch_dir/$1" expected=$2
+  shift 2
   cmake -S "$source_dir/tests/consumer" -B "$build" -DSPC_QUICK_START="$quick_start" "$@"
   cmake --build "$build" --parallel
-  "$build/spc_consumer"
+  "$build/spc_consumer" "$expected"
 }
-check_consumer installed "$@" -DCMAKE_PREFIX_PATH="$prefix" -DSPC_EXPECTED_VERSION="$documented_version"
-check_consumer fetchcontent -DSPC_SOURCE_DIR="$source_dir"
+check_consumer installed "$build_version" "$@" -DCMAKE_PREFIX_PATH="$prefix" -DSPC_EXPECTED_VERSION="$documented_version"
+check_consumer fetchcontent "$version" -DSPC_SOURCE_DIR="$source_dir"
 
 if [[ -n ${SPC_PACKAGE_DIR:-} ]]; then
   mkdir -p "$SPC_PACKAGE_DIR"
   cp "$archive" "$SPC_PACKAGE_DIR/"
 fi
 
-echo "consumer checks passed (v$version, find_package(spc $documented_version))"
+echo "consumer checks passed ($build_version, find_package(spc $documented_version))"

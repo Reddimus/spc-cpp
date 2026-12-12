@@ -125,7 +125,8 @@ package("spc-preview", {
     "day4.geojson": git("show", revision + ":tests/fixtures/day4prob.nolyr.geojson"),
     "CMakeLists.txt": preview["CMakeLists.txt"],
     "CMakePresets.json": presets(preview=True),
-    "spc.cmake": hook('"${CMAKE_CURRENT_LIST_DIR}/' + filename + '"', hashlib.sha512(sdk).hexdigest()),
+    "spc.cmake": f"set(SPC_PREVIEW_SHA {revision})\n" + hook(
+        '"${CMAKE_CURRENT_LIST_DIR}/' + filename + '"', hashlib.sha512(sdk).hexdigest()),
     filename: sdk,
     "LICENSE": git("show", revision + ":LICENSE"),
 })

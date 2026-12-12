@@ -68,6 +68,8 @@ jobs:
           cd "$RUNNER_TEMP/Starter Project/spc-preview"
           cmp main.cpp "$GITHUB_WORKSPACE/examples/static_feed.cpp"
           cmp day4.geojson "$GITHUB_WORKSPACE/tests/fixtures/day4prob.nolyr.geojson"
+          version=$(./build-system/myapp --version)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.g${GITHUB_SHA}$ ]]
           sample=$(./build-system/myapp day4.geojson)
           grep -Fx 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa' <<<"$sample"
       # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
@@ -87,9 +89,32 @@ jobs:
         with:
           path: ${{ github.event_name == 'pull_request' && 'build-docs/html' || 'build-docs/site' }}
 
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  attest-starters:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - env:
+          STARTER: ${{ needs.build.outputs.starter }}
+          PREVIEW: ${{ needs.build.outputs.preview }}
+        run: |
+          [[ $STARTER =~ ^[0-9a-f]{64}$ && $PREVIEW =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  spc-starter.zip\n%s  spc-preview.zip\n' "$STARTER" "$PREVIEW" > starters.sha256
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: starters.sha256
+
+  deploy:
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'push' || needs.attest-starters.result == 'success')
+    needs: [build, attest-starters]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -162,6 +187,10 @@ jobs:
               throw 'Expected static libcurl with Schannel'
           }
           if ($env:PACKAGE -eq 'spc-preview') {
+              [string]$version = .\build-windows\Release\myapp.exe --version
+              if ($version -cnotmatch "^[0-9]+\.[0-9]+\.[0-9]+-preview\.g$env:GITHUB_SHA$") {
+                  throw 'Preview version mismatch'
+              }
               [string]$sample = .\build-windows\Release\myapp.exe day4.geojson
               if ($sample -cne 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa') {
                   throw "Unexpected Day 4 result: $sample"

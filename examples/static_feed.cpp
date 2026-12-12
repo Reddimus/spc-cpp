@@ -119,11 +119,15 @@ static int saved_day_four(const char* path) {
 
 int main(int argc, char** argv) {
 	if (argc == 2) {
+		if (std::string_view{argv[1]} == "--version") {
+			std::cout << spc::version() << '\n';
+			return spc::version() == SPC_VERSION_STRING ? 0 : 1;
+		}
 		return std::string_view{argv[1]} == "--compare" ? compare_wichita()
 														: saved_day_four(argv[1]);
 	}
 	if (argc != 1) {
-		std::cerr << "Expected --compare, a saved Day 4 file or no arguments for live outlooks\n";
+		std::cerr << "Usage: " << argv[0] << " [--compare | --version | day4.geojson]\n";
 		return 2;
 	}
 	const spc::StaticFeedClient client;

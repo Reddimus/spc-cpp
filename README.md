@@ -46,6 +46,8 @@ For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and 
 
 **If a download fails or the outlook has expired**, type `retry` in the guide to try the same day again, or `file` to inspect a saved map at the same location. Choosing `file` at this prompt still exits `1` because a saved map cannot confirm current conditions. The guide shows the issue time and age when available. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
 
+**Want Days 4–8 without compiling?** The [preview downloads](#starter-zip) include a separate `spc-static-feed` command and a saved Day 4 map.
+
 ## Quick start
 
 Check Wichita against the live Day 1 map. [Download the C++ starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) and follow the [build steps](#starter-zip), or save this as `main.cpp`:
@@ -143,17 +145,26 @@ Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Appl
 
 ### Starter ZIP
 
-Choose a project, check its [SHA-256](https://reddimus.github.io/spc-cpp/starters.sha256), then extract it and enter its folder. Both use CMake 3.28+ without Git or [vcpkg](#vcpkg).
+Choose a project, check its [SHA-256](https://reddimus.github.io/spc-cpp/starters.sha256), then extract it and enter its folder. Both source ZIPs use CMake 3.28+ without Git or [vcpkg](#vcpkg).
 
 - [Stable starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) (`spc-starter`): build the Day 1 quick start with the pinned release.
 - [Source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip) (`spc-preview`): try Day 4–8 maps with the bundled `main` snapshot, not a signed release. Keep `spc-<commit>.tar` beside `spc.cmake`.
 
-The preview checks Wichita on Days 1–8 by default. The live maps can come from different issues. Append one argument to the preview's **run** command for a historical example:
+**Prebuilt preview:** Sign in to GitHub, open a [successful CI push to main](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download the `spc-cpp-…-preview` artifact for your platform (30 days). It includes the SDK and commands, not a release. After verification, extract it, enter its folder, and run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell).
+
+**Verify provenance** before running: use the archive name and the full commit ID from the run. For either source ZIP use the matching [Docs push](https://github.com/Reddimus/spc-cpp/actions/workflows/docs.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and replace `ci.yml` with `docs.yml`.
+
+```bash
+gh attestation verify FILENAME -R Reddimus/spc-cpp --source-ref refs/heads/main --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/ci.yml
+```
+
+Both previews check Wichita on Days 1–8 with no arguments. The live maps can come from different issues. Pass one argument to `spc-static-feed` or the source preview's `myapp`:
 
 | Argument | What you'll see |
 | --- | --- |
 | `day4.geojson` (offline) | `15% contour over Tulsa` in the saved May 16, 2026 outlook. |
 | `--compare` (online) | Wichita moved from the 15% contour on Day 5 to 30% on Day 4. Both archived forecasts cover May 18–19, 2026, noon to noon UTC. |
+| `--version` | The preview's `spc::version()` and `SPC_VERSION_STRING` end in `-preview.g` followed by the full commit ID. |
 
 **macOS and Linux:** Use system libcurl (built into macOS; install `libcurl4-openssl-dev` on Ubuntu).
 
