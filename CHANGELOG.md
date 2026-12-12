@@ -11,6 +11,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The API reference opens on the README, diagrams included, and shows the six
   examples with their calls linked. Each release from 0.4.19 on keeps its own
   copy at `https://reddimus.github.io/spc-cpp/<tag>/`.
+- The map example explains overlapping matches and ignored holes. The demo
+  animation is opt-in, and new release pages link to their own source and examples.
 
 ## [0.4.19] - 2026-12-10
 

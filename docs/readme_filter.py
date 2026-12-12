@@ -5,6 +5,8 @@ neither, so this draws the diagrams with Mermaid's script and points relative
 links at GitHub. Images in docs/assets stay relative: Doxygen copies them.
 """
 
+import html
+import os
 import re
 import sys
 
@@ -15,7 +17,15 @@ SETTINGS = "{startOnLoad: true, deterministicIds: true, theme: matchMedia('(pref
 
 with open(sys.argv[1], encoding="utf-8") as readme:
     text = readme.read()
+ref = os.getenv("SPC_DOCS_VERSION") or "main"
+text = text.replace("## Install and build\n", "## Install and build {#install-and-build}\n")
+text = re.sub(
+    r"!\[([^\]]+)\]\(docs/assets/([\w.-]+)\)",
+    lambda image: f'<img src="{image[2]}" alt="{html.escape(image[1])}" style="max-width:100%;height:auto">',
+    text,
+)
 text = re.sub(r"```mermaid\n(.*?)```", r'\\htmlonly\n<pre class="mermaid">\n\1</pre>\n\\endhtmlonly', text, flags=re.S)
-text = re.sub(r"\]\((?![a-z]+:|#|docs/assets/)([^)\s]+)\)", r"](https://github.com/Reddimus/spc-cpp/blob/main/\1)", text)
+text = re.sub(r"\]\((?![a-z]+:|#)([^)\s]+)\)", rf"](https://github.com/Reddimus/spc-cpp/blob/{ref}/\1)", text)
+text = text.replace("https://reddimus.github.io/spc-cpp/examples.html", "examples.html")
 print(text)
 print(f'\\htmlonly\n<script type="module">import m from "{MERMAID}"; m.initialize({SETTINGS});</script>\n\\endhtmlonly')
