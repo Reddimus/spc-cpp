@@ -60,9 +60,10 @@ public:
 
 	/// Day 4-8 severe probability, `day` 4 to 8.
 	///
-	/// SPC sometimes leaves the previous day's files up for hours after it
-	/// issues a new Day 4-8 outlook, and that payload still succeeds. Check
-	/// each feature's `issued_at`, or use `ArcGISClient::query_day4_8`.
+	/// Checks the requested 12Z-to-12Z period and a single issue time, even on
+	/// quiet days. Missing or inconsistent data, future issues and issues at
+	/// least 24 hours old by the system clock return `ParseError`.
+	/// Use `parse_day4_8` for saved files.
 	[[nodiscard]] Result<Day48OutlookPayload> day4_8(std::int32_t day) const;
 
 private:

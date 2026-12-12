@@ -1,12 +1,12 @@
 /// @file static_feed.cpp
-/// @brief Day 1 categorical outlook from SPC's static GeoJSON feed.
+/// @brief Day 1 categories and Day 4-8 probabilities from SPC's static GeoJSON.
 
 #include "spc/spc.hpp"
 
+#include <cstdint>
 #include <iostream>
 
-int main() {
-	const spc::StaticFeedClient client;
+static int print_day_one(const spc::StaticFeedClient& client) {
 	const spc::Result<spc::CategoricalOutlookPayload> outlook = client.day_categorical(1);
 	if (!outlook) {
 		if (outlook.error().is_feed_unavailable()) {
@@ -23,4 +23,19 @@ int main() {
 				  << band.valid_until << "\n";
 	}
 	return 0;
+}
+
+int main() {
+	const spc::StaticFeedClient client;
+	int status = print_day_one(client);
+	for (std::int32_t day = 4; day <= 8; ++day) {
+		const spc::Result<spc::Day48OutlookPayload> outlook = client.day4_8(day);
+		if (!outlook) {
+			std::cerr << "Day " << day << ": " << outlook.error().message << '\n';
+			status = 1;
+			continue;
+		}
+		std::cout << "Day " << day << ": " << outlook->features.size() << " probability area(s)\n";
+	}
+	return status;
 }

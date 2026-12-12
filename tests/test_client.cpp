@@ -3,6 +3,7 @@
 /// transports. No network access.
 
 #include "api/call_budget.hpp"
+#include "models/from_tree.hpp"
 #include "models/json.hpp"
 #include "spc/api.hpp"
 #include "spc/pagination.hpp"
@@ -149,7 +150,7 @@ TEST(ClientRouting, StaticFeedAndArchiveRequestThePublishedUrls) {
 	// space and a raw '&' would inject a parameter. IEM ignores `wfo=` on
 	// lsr.geojson and returns every office; `wfos=` filters.
 	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
-	transport->responses.assign(7, empty_feature_collection());
+	transport->responses.assign(8, empty_feature_collection());
 	const StaticFeedClient feeds{transport};
 	const ArchiveClient archive{transport};
 
@@ -157,7 +158,8 @@ TEST(ClientRouting, StaticFeedAndArchiveRequestThePublishedUrls) {
 	ASSERT_TRUE(feeds.day_probabilistic(1, "tornado"));
 	ASSERT_TRUE(feeds.day_probabilistic(2, "hail"));
 	ASSERT_TRUE(feeds.day_probabilistic(3, "severe"));
-	ASSERT_TRUE(feeds.day4_8(5));
+	EXPECT_EQ(outcome_of([&] { return feeds.day4_8(4); }), ErrorCode::ParseError);
+	EXPECT_EQ(outcome_of([&] { return feeds.day4_8(8); }), ErrorCode::ParseError);
 	ASSERT_TRUE(archive.watches("202605191200&x=1"));
 	ASSERT_TRUE(archive.storm_reports("2026-05-19T12:00:00+00:00", "2026-05-20T12:00:00+00:00",
 									  "ICT&sts=1900-01-01"));
@@ -170,11 +172,98 @@ TEST(ClientRouting, StaticFeedAndArchiveRequestThePublishedUrls) {
 				  outlook + "day1otlk_torn.nolyr.geojson",
 				  outlook + "day2otlk_hail.nolyr.geojson",
 				  outlook + "day3otlk_prob.nolyr.geojson",
-				  "https://www.spc.noaa.gov/products/exper/day4-8/day5prob.nolyr.geojson",
+				  outlook + "day4otlk_prob.nolyr.geojson",
+				  outlook + "day8otlk_prob.nolyr.geojson",
 				  iem + "json/spcwatch.py?ts=202605191200%26x%3D1",
 				  iem + "geojson/lsr.geojson?sts=2026-05-19T12%3A00%3A00%2B00%3A00"
 						"&ets=2026-05-20T12%3A00%3A00%2B00%3A00&wfos=ICT%26sts%3D1900-01-01",
 			  }));
+}
+
+constexpr std::string_view kQuietDay4 =
+	R"({"type":"FeatureCollection","features":[{"type":"Feature",
+	"geometry":{"type":"GeometryCollection","geometries":[]},
+	"properties":{"DN":0,"LABEL":"Potential Too Low","ISSUE":"202612020953",
+	"VALID":"202612051200","EXPIRE":"202612061200"}}]})";
+
+TEST(StaticFeed, RejectsRetiredDay48FilesEvenWhenNoAreasWereDrawn) {
+	for (const std::string& body :
+		 {read_fixture("day4prob.nolyr.geojson"), std::string{kQuietDay4}}) {
+		const StaticFeedClient client{std::make_shared<FixedTransport>(body)};
+		const Result<Day48OutlookPayload> result = client.day4_8(4);
+		ASSERT_FALSE(result);
+		EXPECT_EQ(result.error().code, ErrorCode::ParseError);
+		EXPECT_TRUE(result.error().message.contains("stale")) << result.error().message;
+	}
+}
+
+TEST(StaticFeed, ReturnsTheCurrentDay4Probability) {
+	using namespace std::chrono;
+	const auto stamp = [](sys_time<hours> time) {
+		const sys_days date = floor<days>(time);
+		const year_month_day calendar{date};
+		return std::format("{:04}{:02}{:02}{:02}00", static_cast<int>(calendar.year()),
+						   static_cast<unsigned>(calendar.month()),
+						   static_cast<unsigned>(calendar.day()), (time - date).count());
+	};
+	const sys_time<hours> issued = floor<hours>(system_clock::now()) - 1h;
+	const sys_time<hours> start = floor<days>(issued) + days{3} + 12h;
+	detail::Json root = detail::parse_root_or_throw(read_fixture("day4prob.nolyr.geojson"));
+	detail::Json& fields = root["features"][0]["properties"];
+	fields["ISSUE"] = stamp(issued);
+	fields["VALID"] = stamp(start);
+	fields["EXPIRE"] = stamp(start + days{1});
+	const StaticFeedClient client{std::make_shared<FixedTransport>(glz::write_json(root).value())};
+	const Result<Day48OutlookPayload> result = client.day4_8(4);
+	ASSERT_TRUE(result) << result.error().message;
+	ASSERT_EQ(result->features.size(), 1u);
+	EXPECT_DOUBLE_EQ(result->features.front().probability, 0.15);
+}
+
+TEST(StaticFeed, ChecksDay48IssueBeforeDroppingQuietFeatures) {
+	using namespace std::chrono;
+	const sys_seconds issued = sys_days{December / 2 / 2026} + 9h + 53min;
+	const detail::Json root = detail::parse_root_or_throw(kQuietDay4);
+	EXPECT_TRUE(detail::current_day4_8(root, 4, issued).features.empty());
+	EXPECT_TRUE(detail::current_day4_8(root, 4, issued + 24h - 1s).features.empty());
+	EXPECT_THROW(detail::current_day4_8(root, 4, issued - 1s), std::runtime_error);
+	EXPECT_THROW(detail::current_day4_8(root, 4, issued + 24h), std::runtime_error);
+	EXPECT_THROW(detail::current_day4_8(root, 5, issued), std::runtime_error);
+	for (const char* key : {"ISSUE", "VALID", "EXPIRE", "DN"}) {
+		detail::Json missing = root;
+		missing["features"][0]["properties"].get_object().erase(key);
+		EXPECT_THROW(detail::current_day4_8(missing, 4, issued), std::runtime_error) << key;
+	}
+	detail::Json invalid = root;
+	invalid["features"][0]["properties"]["EXPIRE"] = "202612071200";
+	EXPECT_THROW(detail::current_day4_8(invalid, 4, issued), std::runtime_error);
+	invalid = root;
+	invalid["features"][0]["geometry"]["geometries"].get_array().emplace_back();
+	EXPECT_THROW(detail::current_day4_8(invalid, 4, issued), std::runtime_error);
+	invalid = root;
+	invalid["features"].get_array().push_back(root["features"][0]);
+	EXPECT_THROW(detail::current_day4_8(invalid, 4, issued), std::runtime_error);
+}
+
+TEST(StaticFeed, KeepsEveningForecastDaysAndRejectsMixedOrInvalidAreas) {
+	using namespace std::chrono;
+	const sys_seconds now = sys_days{May / 17 / 2026} + 8h;
+	detail::Json root = detail::parse_root_or_throw(read_fixture("day4prob.nolyr.geojson"));
+	detail::Json& features = root["features"];
+	features[0]["properties"]["ISSUE"] = "202605162124";
+	features.get_array().push_back(features[0]);
+	EXPECT_EQ(detail::current_day4_8(root, 4, now).features.size(), 2u);
+	features[1]["properties"]["ISSUE"] = "202605160859";
+	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
+	features[1] = features[0];
+	features[1]["properties"]["LABEL"] = "0.30";
+	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
+	features[1] = features[0];
+	features[1]["geometry"] = nullptr;
+	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
+	features[1]["geometry"] = detail::parse_root_or_throw(
+		R"({"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[0,1],[0,0]]],[]]})");
+	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
 }
 
 TEST(ClientRouting, UnsupportedRequestsFailBeforeNetworkAccess) {
@@ -188,6 +277,7 @@ TEST(ClientRouting, UnsupportedRequestsFailBeforeNetworkAccess) {
 	EXPECT_EQ(outcome_of([&] { return feeds.day_probabilistic(2, "any"); }),
 			  ErrorCode::InvalidRequest);
 	EXPECT_EQ(outcome_of([&] { return feeds.day4_8(3); }), ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return feeds.day4_8(9); }), ErrorCode::InvalidRequest);
 	EXPECT_EQ(outcome_of([&] { return arcgis.query_categorical(4); }), ErrorCode::InvalidRequest);
 	EXPECT_EQ(outcome_of([&] { return arcgis.query_probabilistic(3, "hail"); }),
 			  ErrorCode::InvalidRequest);

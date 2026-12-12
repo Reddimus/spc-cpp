@@ -36,9 +36,8 @@ enum class ErrorCode {
 	/// invalid parameter, or a response, or the pages of one ArcGIS call
 	/// together, larger than `ClientConfig::max_response_bytes`.
 	InvalidRequest,
-	/// The response could not be turned into a result: invalid JSON, Esri
-	/// geometry that cannot be converted, or an allocation failure inside the
-	/// call. Valid JSON without the expected fields parses to an empty result.
+	/// The response could not be turned into a result: invalid JSON or geometry,
+	/// a stale or incomplete static Day 4-8 outlook, or an allocation failure.
 	ParseError,
 	/// Any other HTTP status, such as 422 for a bad `ArchiveClient` timestamp;
 	/// `Error::http_status` holds it.

@@ -7,7 +7,7 @@ Day 1 categorical and tornado outlooks, and active mesoscale discussions, from
 NOAA's ArcGIS services.
 
 @example static_feed.cpp
-Day 1 categorical outlook from SPC's static GeoJSON feed.
+Day 1 categories and Day 4-8 probabilities from SPC's static GeoJSON.
 
 @example fire_weather.cpp
 Fire-weather outlooks for days 1 to 3.

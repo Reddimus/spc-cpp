@@ -11,6 +11,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Build the C++ starter ZIP with system libcurl or vcpkg. Existing projects
   can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
 
+### Fixed
+
+- `StaticFeedClient::day4_8` uses [SPC's new URLs](https://www.spc.noaa.gov/gis/)
+  and returns `ParseError` for stale or unverifiable outlooks, even on quiet
+  days. Use `parse_day4_8` for saved files. On v0.4.24 and earlier, use
+  `ArcGISClient::query_day4_8` to avoid expired data from the retired URLs.
+
 ## [0.4.24] - 2026-12-11
 
 ### Added

@@ -16,6 +16,8 @@
 #include "spc/models/watch.hpp"
 #include "spc/types.hpp"
 
+#include <chrono>
+
 namespace spc::detail {
 
 struct MapReader {
@@ -23,6 +25,9 @@ struct MapReader {
 };
 
 CategoryIterator categorical_band(const Json& props);
+
+Day48OutlookPayload current_day4_8(const Json& root, std::int32_t day,
+								   std::chrono::sys_seconds now);
 
 void append_page(CategoricalOutlookPayload& payload, const Json& root, ProjectionBudget* budget);
 void append_page(ProbOutlookPayload& payload, const Json& root, ProjectionBudget* budget);
