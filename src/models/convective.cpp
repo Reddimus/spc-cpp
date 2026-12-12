@@ -8,9 +8,11 @@
 #include "models/json.hpp"
 
 #include <chrono>
+#include <exception>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace spc {
@@ -44,16 +46,20 @@ Day48OutlookPayload parse_day4_8(std::string_view body, std::int32_t day) {
 	return detail::from_tree(detail::parse_root_or_throw(body), Day48OutlookPayload{day, {}});
 }
 
-Day48OutlookPayload detail::current_day4_8(const Json& root, std::int32_t day,
-										   std::chrono::sys_seconds now) {
+namespace detail {
+
+template <class AddBand>
+std::pair<std::chrono::sys_seconds, std::chrono::sys_seconds>
+read_day4_8(const Json& root, std::int32_t day, std::optional<std::chrono::sys_seconds> now,
+			const AddBand& add_band) {
 	using namespace std::chrono;
 	const Json* features = lookup(root, "features");
 	if (json_string(root, "type") != "FeatureCollection" || !features || !features->is_array() ||
-		features->get_array().empty() || lookup(root, "error") || truncated_page(root)) {
+		lookup(root, "error") || truncated_page(root)) {
 		throw std::runtime_error("Missing or incomplete Day 4-8 outlook");
 	}
-	Day48OutlookPayload result{day, {}};
 	std::optional<sys_seconds> cycle;
+	sys_seconds start{};
 	for (const Json& feature : features->get_array()) {
 		const Json* fields = lookup(feature, "properties");
 		const Json* geometry = lookup(feature, "geometry");
@@ -64,17 +70,19 @@ Day48OutlookPayload detail::current_day4_8(const Json& root, std::int32_t day,
 		const std::string valid = json_string(*fields, "VALID");
 		const std::string expire = json_string(*fields, "EXPIRE");
 		const std::optional<sys_seconds> issued = spc_time(issue);
-		if (!issued || *issued > now || now - *issued >= days{1} || (cycle && cycle != issued)) {
+		if (!issued || (now && (*issued > *now || *now - *issued >= days{1})) ||
+			(cycle && cycle != issued)) {
 			throw std::runtime_error("Missing, stale or inconsistent Day 4-8 issue time");
 		}
 		cycle = issued;
-		const sys_seconds start = floor<days>(*issued) + days{day - 1} + 12h;
+		start = floor<days>(*issued) + days{day - 1} + 12h;
 		if (spc_time(valid) != start || spc_time(expire) != start + days{1}) {
 			throw std::runtime_error("Invalid Day 4-8 validity period");
 		}
 		const std::optional<double> dn = try_json_number_or_numeric_string(*fields, "DN");
 		const double probability = normalized_probability(*fields);
-		if (!dn || *dn < 0 || *dn > 100 || *dn / 100 != probability) {
+		if (!dn || *dn < 0 || *dn > 100 || *dn / 100 != probability ||
+			(*dn > 0 && probability == 0)) {
 			throw std::runtime_error("Missing or inconsistent Day 4-8 probability");
 		}
 		if (*dn == 0) {
@@ -84,24 +92,60 @@ Day48OutlookPayload detail::current_day4_8(const Json& root, std::int32_t day,
 				!parts->is_array() || !parts->get_array().empty()) {
 				throw std::runtime_error("Invalid quiet Day 4-8 outlook");
 			}
-			return result;
+			break;
 		}
+		add_band(*fields, *geometry, probability);
+	}
+	if (!cycle) {
+		throw std::runtime_error("Missing Day 4-8 forecast");
+	}
+	return {*cycle, start};
+}
+
+Day48OutlookPayload current_day4_8(const Json& root, std::int32_t day,
+								   std::chrono::sys_seconds now) {
+	Day48OutlookPayload result{day, {}};
+	read_day4_8(root, day, now, [&](const Json& fields, const Json& geometry, double probability) {
 		Day48Feature area{day,
-						  first_string(*fields, {"LABEL", "label"}),
+						  first_string(fields, {"LABEL", "label"}),
 						  probability,
-						  parse_rings(*geometry),
-						  spc_ts_to_iso8601(issue),
-						  spc_ts_to_iso8601(valid),
-						  spc_ts_to_iso8601(expire)};
-		const Json* coordinates = lookup(*geometry, "coordinates");
+						  parse_rings(geometry),
+						  first_timestamp(fields, {"ISSUE"}),
+						  first_timestamp(fields, {"VALID"}),
+						  first_timestamp(fields, {"EXPIRE"})};
+		const Json* coordinates = lookup(geometry, "coordinates");
 		if (!coordinates || !coordinates->is_array() || area.rings.empty() ||
-			(json_string(*geometry, "type") == "MultiPolygon" &&
+			(json_string(geometry, "type") == "MultiPolygon" &&
 			 area.rings.size() != coordinates->get_array().size())) {
 			throw std::runtime_error("Invalid Day 4-8 probability area");
 		}
 		result.features.push_back(std::move(area));
-	}
+	});
 	return result;
+}
+
+Day48Map MapReader::extended(const Json& root, std::int32_t day,
+							 std::optional<std::chrono::sys_seconds> now) {
+	Day48Map map{day};
+	const auto add = [&map](const Json&, const Json& geometry, double probability) {
+		Day48Map::Band band{probability, {}};
+		append_areas(band.areas, geometry);
+		map.bands_.push_back(std::move(band));
+	};
+	std::tie(map.issued_, map.start_) = read_day4_8(root, day, now, add);
+	return map;
+}
+
+} // namespace detail
+
+Result<Day48Map> parse_day4_8_map(std::string_view body, std::int32_t day) try {
+	if (day < 4 || day > 8) {
+		return std::unexpected(
+			Error::invalid_request("extended outlook day must be between 4 and 8"));
+	}
+	return detail::MapReader::extended(detail::parse_root_or_throw(body), day, std::nullopt);
+} catch (const std::exception&) {
+	return std::unexpected(detail::current_failure());
 }
 
 void detail::append_page(ConditionalIntensityPayload& payload, const Json& root,

@@ -3,8 +3,10 @@
 
 #include "spc/spc.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 
 static int print_day_one(const spc::StaticFeedClient& client) {
 	const spc::Result<spc::CategoricalOutlookPayload> outlook = client.day_categorical(1);
@@ -29,13 +31,23 @@ int main() {
 	const spc::StaticFeedClient client;
 	int status = print_day_one(client);
 	for (std::int32_t day = 4; day <= 8; ++day) {
-		const spc::Result<spc::Day48OutlookPayload> outlook = client.day4_8(day);
-		if (!outlook) {
-			std::cerr << "Day " << day << ": " << outlook.error().message << '\n';
+		const spc::Result<spc::Day48Map> map = client.day4_8_map(day);
+		if (!map) {
+			std::cerr << "Day " << day << ": " << map.error().message << '\n';
 			status = 1;
 			continue;
 		}
-		std::cout << "Day " << day << ": " << outlook->features.size() << " probability area(s)\n";
+		const spc::Result<std::optional<double>> risk = map->probability_at({-97.34, 37.69});
+		if (!risk) {
+			std::cerr << risk.error().message << '\n';
+			return 1;
+		}
+		std::cout << "Day " << day << " (issued " << map->issued_at() << " UTC): ";
+		if (*risk) {
+			std::cout << **risk * 100 << "% contour over Wichita\n";
+		} else {
+			std::cout << (map->empty() ? "no contours drawn\n" : "no contour over Wichita\n");
+		}
 	}
 	return status;
 }

@@ -17,11 +17,19 @@
 #include "spc/types.hpp"
 
 #include <chrono>
+#include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace spc::detail {
 
 struct MapReader {
 	static void append(CategoricalMap& map, const Json& root);
+	static Day48Map extended(const Json& root, std::int32_t day,
+							 std::optional<std::chrono::sys_seconds> now);
+
+private:
+	static void append_areas(std::vector<MapArea>& areas, const Json& geometry);
 };
 
 CategoryIterator categorical_band(const Json& props);

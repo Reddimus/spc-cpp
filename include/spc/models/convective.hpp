@@ -51,6 +51,7 @@ struct ConditionalIntensityPayload {
 
 /// Parse a Day 4-8 outlook from the static GeoJSON feed or an ArcGIS Esri
 /// response. Areas with no probability or no rings are skipped.
+/// For hole-aware point lookups on static GeoJSON, see `parse_day4_8_map` in `outlook.hpp`.
 /// @throws std::runtime_error for invalid JSON or Esri geometry that cannot be converted.
 [[nodiscard]] Day48OutlookPayload parse_day4_8(std::string_view body, std::int32_t day);
 

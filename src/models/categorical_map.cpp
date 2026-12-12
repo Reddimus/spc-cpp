@@ -20,6 +20,11 @@ bool in_range(LonLat point) {
 	return point.lon >= -180 && point.lon <= 180 && point.lat >= -90 && point.lat <= 90;
 }
 
+bool covers(const std::vector<detail::MapArea>& areas, LonLat point) {
+	return std::ranges::any_of(
+		areas, [point](const detail::MapArea& area) { return area.contains(point); });
+}
+
 Time timestamp(const Json& fields, const char* upper, const char* lower) {
 	if (!detail::lookup(fields, upper) && !detail::lookup(fields, lower)) {
 		return std::nullopt;
@@ -33,7 +38,7 @@ Time timestamp(const Json& fields, const char* upper, const char* lower) {
 
 std::vector<Polygon> polygon_rings(const Json& polygon) {
 	if (!polygon.is_array() || polygon.get_array().empty()) {
-		throw std::runtime_error("Missing categorical polygon rings");
+		throw std::runtime_error("Missing outlook polygon rings");
 	}
 	std::vector<Polygon> rings;
 	for (const Json& coordinates : polygon.get_array()) {
@@ -41,7 +46,7 @@ std::vector<Polygon> polygon_rings(const Json& polygon) {
 		if (ring.size() < 4 || ring.front().lon != ring.back().lon ||
 			ring.front().lat != ring.back().lat || !std::ranges::all_of(ring, in_range) ||
 			detail::ring_signed_area(ring) == 0) {
-			throw std::runtime_error("Invalid categorical polygon ring");
+			throw std::runtime_error("Invalid outlook polygon ring");
 		}
 		rings.push_back(std::move(ring));
 	}
@@ -49,6 +54,31 @@ std::vector<Polygon> polygon_rings(const Json& polygon) {
 }
 
 } // namespace
+
+void detail::MapReader::append_areas(std::vector<MapArea>& areas, const Json& geometry) {
+	const std::string type = json_string(geometry, "type");
+	const Json* coords = lookup(geometry, "coordinates");
+	if (!coords || !coords->is_array() || coords->get_array().empty()) {
+		throw std::runtime_error("Missing outlook coordinates");
+	}
+	const auto add = [&areas](const Json& polygon) {
+		MapArea area{.rings = polygon_rings(polygon)};
+		for (const LonLat point : area.rings.front()) {
+			area.lower.lon = std::min(area.lower.lon, point.lon);
+			area.lower.lat = std::min(area.lower.lat, point.lat);
+			area.upper.lon = std::max(area.upper.lon, point.lon);
+			area.upper.lat = std::max(area.upper.lat, point.lat);
+		}
+		areas.push_back(std::move(area));
+	};
+	if (type == "Polygon") {
+		add(*coords);
+	} else if (type == "MultiPolygon") {
+		std::ranges::for_each(coords->get_array(), add);
+	} else {
+		throw std::runtime_error("Expected an outlook Polygon or MultiPolygon");
+	}
+}
 
 void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 	static_assert(std::tuple_size_v<decltype(map.bands_)> == kCategories.size());
@@ -80,29 +110,8 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		} else if (map.issued_ != issued || map.start_ != start || map.end_ != end) {
 			throw std::runtime_error("Mixed categorical forecasts; fetch the whole map again");
 		}
-		const std::string type = json_string(*geometry, "type");
-		const Json* coords = lookup(*geometry, "coordinates");
-		if (!coords || !coords->is_array() || coords->get_array().empty()) {
-			throw std::runtime_error("Missing categorical coordinates");
-		}
 		const std::size_t index = static_cast<std::size_t>(band - kCategories.begin());
-		const auto add = [&map, index](const Json& polygon) {
-			CategoricalMap::Area area{.rings = polygon_rings(polygon)};
-			for (const LonLat point : area.rings.front()) {
-				area.lower.lon = std::min(area.lower.lon, point.lon);
-				area.lower.lat = std::min(area.lower.lat, point.lat);
-				area.upper.lon = std::max(area.upper.lon, point.lon);
-				area.upper.lat = std::max(area.upper.lat, point.lat);
-			}
-			map.bands_[index].push_back(std::move(area));
-		};
-		if (type == "Polygon") {
-			add(*coords);
-		} else if (type == "MultiPolygon") {
-			std::ranges::for_each(coords->get_array(), add);
-		} else {
-			throw std::runtime_error("Expected a categorical Polygon or MultiPolygon");
-		}
+		append_areas(map.bands_[index], *geometry);
 	}
 }
 
@@ -119,10 +128,11 @@ Result<CategoricalMap> parse_categorical_map(std::string_view body) try {
 }
 
 bool CategoricalMap::empty() const noexcept {
-	return std::ranges::all_of(bands_, [](const std::vector<Area>& band) { return band.empty(); });
+	return std::ranges::all_of(
+		bands_, [](const std::vector<detail::MapArea>& band) { return band.empty(); });
 }
 
-bool CategoricalMap::Area::contains(LonLat point) const noexcept {
+bool detail::MapArea::contains(LonLat point) const noexcept {
 	if (point.lon < lower.lon || point.lon > upper.lon || point.lat < lower.lat ||
 		point.lat > upper.lat) {
 		return false;
@@ -140,12 +150,27 @@ Result<std::vector<std::string_view>> CategoricalMap::labels_at(LonLat point) co
 	}
 	std::vector<std::string_view> labels;
 	for (std::size_t index = 0; index < bands_.size(); ++index) {
-		if (std::ranges::any_of(bands_[index],
-								[point](const Area& area) { return area.contains(point); })) {
+		if (covers(bands_[index], point)) {
 			labels.push_back(detail::kCategories[index].label);
 		}
 	}
 	return labels;
+} catch (const std::exception&) {
+	return std::unexpected(detail::current_failure());
+}
+
+Result<std::optional<double>> Day48Map::probability_at(LonLat point) const try {
+	if (!in_range(point)) {
+		return std::unexpected(
+			Error::invalid_request("Expected longitude [-180,180] and latitude [-90,90]"));
+	}
+	std::optional<double> highest;
+	for (const Band& band : bands_) {
+		if ((!highest || band.probability > *highest) && covers(band.areas, point)) {
+			highest = band.probability;
+		}
+	}
+	return highest;
 } catch (const std::exception&) {
 	return std::unexpected(detail::current_failure());
 }

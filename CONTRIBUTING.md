@@ -77,7 +77,7 @@ docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -c '
 - **Formatting:** Tabs, 100 columns, enforced by `.clang-format` (`make format` applies it using `clang-format` 18).
 - **Explicit types:** `tools/cpp_auto_audit.py` permits `auto` only for iterators, structured bindings, and lambdas (mark rare exceptions with `// auto-ok`).
 - **No exceptions across client boundaries:** Public client methods return `spc::Result<T>` and never throw on network or parse errors.
-- **Stable parser behavior:** Keep key-case fallbacks (`LABEL`/`label`/`dn`), numeric-string parsing and product-specific label mappers. The payloads in `tests/golden/` keep outer rings only. `CategoricalMap` separately retains GeoJSON holes.
+- **Stable parser behavior:** Keep key-case fallbacks (`LABEL`/`label`/`dn`), numeric-string parsing and product-specific label mappers. The payloads in `tests/golden/` keep outer rings only. `CategoricalMap` and `Day48Map` retain GeoJSON holes.
 - **Offline unit tests:** Test clients through `HttpTransport` or the loopback servers in [`tests/support/`](tests/support/); unit tests never hit the network.
 - **Live feeds:** If NOAA renumbers ArcGIS layers, update `kLayers` in [`src/api/client.cpp`](src/api/client.cpp) and [`tests/fixtures/arcgis_layers_2026-09-03.json`](tests/fixtures/arcgis_layers_2026-09-03.json) together, then run `python3 tools/verify_arcgis_metadata.py`. The [daily workflow](.github/workflows/live.yml) also runs the examples and checks that Day 4-8 files are less than 24 hours old, even when SPC draws no areas.
 
@@ -109,7 +109,7 @@ git diff tests/golden
 
 ## Benchmarks
 
-`make bench` runs Google Benchmark in `build-bench` (`BENCH_ARGS=--benchmark_filter=BM_Parse` filters cases). It reports warm heap stats and, on macOS, instructions. CI caps `BM_LabelsAt/Wichita` at one allocation for its result, not a time limit. For timing comparisons, use interleaved repetitions and `compare.py` (requires `numpy` and `scipy`):
+`make bench` runs Google Benchmark in `build-bench` (`BENCH_ARGS=--benchmark_filter=BM_Parse` filters cases). It reports warm heap stats and, on macOS, instructions. CI allows one allocation for `BM_LabelsAt/Wichita` and none for `BM_ProbabilityAt/Day4`. For timing comparisons, use interleaved repetitions and `compare.py` (requires `numpy` and `scipy`):
 
 ```bash
 args="--benchmark_repetitions=10 --benchmark_enable_random_interleaving=true"

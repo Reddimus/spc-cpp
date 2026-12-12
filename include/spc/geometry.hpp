@@ -22,7 +22,8 @@ concept RingFeature = requires(const Feature& feature) {
 	{ feature.rings } -> std::convertible_to<const std::vector<Polygon>&>;
 };
 
-/// True if (lon, lat) lies inside any ring of `feature`.
+/// Tests each outer ring independently. For outlooks with holes, use
+/// `CategoricalMap::labels_at` or `Day48Map::probability_at` instead.
 template <RingFeature Feature>
 [[nodiscard]] bool point_in_feature(double lon, double lat, const Feature& feature) noexcept {
 	return std::ranges::any_of(feature.rings, [lon, lat](const Polygon& ring) {

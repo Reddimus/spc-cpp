@@ -1,5 +1,5 @@
 /// @file outlook.hpp
-/// @brief Day 1-3 categorical and probabilistic outlook parsers.
+/// @brief Convective outlook maps and Day 1-3 parsers.
 
 #pragma once
 
@@ -16,9 +16,17 @@
 
 namespace spc {
 
+/// @cond INTERNAL
 namespace detail {
 struct MapReader;
-}
+struct MapArea {
+	LonLat lower{.lon = 180, .lat = 90};
+	LonLat upper{.lon = -180, .lat = -90};
+	std::vector<Polygon> rings;
+	[[nodiscard]] bool contains(LonLat point) const noexcept;
+};
+} // namespace detail
+/// @endcond
 
 /// Where a time falls relative to the forecast period, not the age of the download.
 enum class OutlookValidity {
@@ -57,13 +65,7 @@ public:
 
 private:
 	friend struct detail::MapReader;
-	struct Area {
-		LonLat lower{.lon = 180, .lat = 90};
-		LonLat upper{.lon = -180, .lat = -90};
-		std::vector<Polygon> rings;
-		[[nodiscard]] bool contains(LonLat point) const noexcept;
-	};
-	std::array<std::vector<Area>, 6> bands_;
+	std::array<std::vector<detail::MapArea>, 6> bands_;
 	std::optional<std::chrono::sys_seconds> issued_, start_, end_;
 };
 
@@ -71,6 +73,44 @@ private:
 /// for unknown bands, malformed rings, truncated pages or conflicting timestamps.
 /// ISSUE, VALID and EXPIRE, when present, must be UTC YYYYMMDDHHMM strings.
 [[nodiscard]] Result<CategoricalMap> parse_categorical_map(std::string_view body);
+
+/// One Day 4–8 severe outlook, including its issue and forecast times on quiet days.
+class Day48Map {
+public:
+	/// Forecast day, 4 through 8.
+	[[nodiscard]] std::int32_t day() const noexcept { return day_; }
+	/// True if SPC drew no probability areas anywhere.
+	[[nodiscard]] bool empty() const noexcept { return bands_.empty(); }
+	/// Highest contour covering the point (0.15 means 15%), excluding holes. No match is nullopt,
+	/// not a probability of zero. Invalid coordinates return InvalidRequest.
+	/// As with `point_in_polygon`, exact edges can go either way.
+	[[nodiscard]] Result<std::optional<double>> probability_at(LonLat point) const;
+
+	///@{
+	/// UTC issuance, start and exclusive end of the forecast.
+	[[nodiscard]] std::chrono::sys_seconds issued_at() const noexcept { return issued_; }
+	[[nodiscard]] std::chrono::sys_seconds valid_from() const noexcept { return start_; }
+	[[nodiscard]] std::chrono::sys_seconds valid_until() const noexcept {
+		return start_ + std::chrono::days{1};
+	}
+	///@}
+
+private:
+	friend struct detail::MapReader;
+	explicit Day48Map(std::int32_t day) : day_(day) {}
+	struct Band {
+		double probability;
+		std::vector<detail::MapArea> areas;
+	};
+	std::int32_t day_;
+	std::chrono::sys_seconds issued_, start_;
+	std::vector<Band> bands_;
+};
+
+/// Read one complete static SPC GeoJSON file, including historical outlooks.
+/// Checks the issue and 12Z period for `day` (4–8), not freshness against the clock.
+/// Missing or inconsistent metadata or malformed polygons return ParseError.
+[[nodiscard]] Result<Day48Map> parse_day4_8_map(std::string_view body, std::int32_t day);
 
 /// Categorical label to severity: TSTM and MRGL 1, SLGT 2, ENH 3, MDT 4,
 /// HIGH 5. Returns 0 for anything else.

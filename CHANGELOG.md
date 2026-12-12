@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Look up the highest Day 4–8 severe probability contour at a point with
+  `StaticFeedClient::day4_8_map` or `parse_day4_8_map` for saved SPC GeoJSON.
+  Both exclude holes and keep forecast times even when no areas were drawn.
 - Build the C++ starter ZIP without Git or vcpkg. It uses system libcurl on
   macOS and Linux and builds libcurl with Schannel on Windows. Existing
   projects can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.

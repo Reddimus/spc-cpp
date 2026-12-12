@@ -28,6 +28,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -81,6 +82,12 @@ bool has_output(const spc::ConditionalIntensityPayload& p) {
 }
 bool has_output(const spc::Day48OutlookPayload& p) {
 	return !p.features.empty();
+}
+bool has_output(const spc::Day48Map& map) {
+	return !map.empty();
+}
+bool has_output(const std::optional<double>& probability) {
+	return probability == 0.15;
 }
 bool has_output(const spc::FireWeatherPayload& p) {
 	return !p.features.empty();
@@ -263,6 +270,17 @@ void register_benchmarks() {
 		[](std::string_view body) { return spc::parse_conditional_intensity(body, 1, "tornado"); });
 	parse_benchmark("day4_8", "day4prob.nolyr.geojson",
 					[](std::string_view body) { return spc::parse_day4_8(body, 4); });
+	parse_benchmark("day4_8_map", "day4prob.nolyr.geojson",
+					[](std::string_view body) { return spc::parse_day4_8_map(body, 4); });
+	benchmark::RegisterBenchmark("BM_ProbabilityAt/Day4", [](benchmark::State& state) {
+		const spc::Result<spc::Day48Map> map =
+			spc::parse_day4_8_map(read_fixture("day4prob.nolyr.geojson"), 4);
+		if (!map) {
+			fail(state, map.error().message);
+			return;
+		}
+		run(state, 0, [&map] { return map->probability_at({-92, 38}); }, 0);
+	});
 	parse_benchmark("fire_weather", "arcgis_day1_fire_weather.esri.json",
 					[](std::string_view body) {
 						return spc::parse_fire_weather(body, 1, spc::FireWeatherLayer::Outlook);

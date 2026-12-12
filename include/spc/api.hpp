@@ -66,6 +66,11 @@ public:
 	/// Use `parse_day4_8` for saved files.
 	[[nodiscard]] Result<Day48OutlookPayload> day4_8(std::int32_t day) const;
 
+	/// Hole-aware probability map with the same freshness checks as `day4_8`.
+	/// Preserves forecast times even when no contours were drawn.
+	/// Use `parse_day4_8_map` for saved files.
+	[[nodiscard]] Result<Day48Map> day4_8_map(std::int32_t day) const;
+
 private:
 	struct Impl;
 	std::unique_ptr<Impl> impl_;
