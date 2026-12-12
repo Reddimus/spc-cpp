@@ -6,24 +6,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- Download a [prebuilt preview](https://reddimus.github.io/spc-cpp/#starter-zip)
-  without signing in. Verify any preview or starter ZIP with the published
-  attestation bundle. Release archives now include `spc-static-feed` and a
-  saved Day 4 map. Verify them with `provenance.jsonl` alongside `SHA256SUMS`.
-- Compare two SPC forecasts for the same period with `archived_day4_8_map`
-  and `Day48Map::compare_at`. `quiet_reason()` distinguishes low potential
-  from low predictability when SPC draws no contours.
-- Look up the highest Day 4–8 severe probability contour at a point with
-  `StaticFeedClient::day4_8_map` or `parse_day4_8_map` for saved SPC GeoJSON.
-  Both exclude holes and keep forecast times even when no areas were drawn.
-- Try the latest `main` SDK in a separate [source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip).
-  Run `static_feed` for live Days 1–8 over Wichita, append `--compare` for
-  two archived outlooks or pass a saved Day 4 file to check Tulsa offline.
-- Build the C++ starter ZIP without Git or vcpkg. It uses system libcurl on
-  macOS and Linux and builds libcurl with Schannel on Windows. Existing
-  projects can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
+## [0.4.25] - 2026-12-12
 
 ### Fixed
 
@@ -31,6 +14,26 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and returns `ParseError` for stale or unverifiable outlooks, even on quiet
   days. Use `parse_day4_8` for saved files. On v0.4.24 and earlier, use
   `ArcGISClient::query_day4_8` to avoid expired data from the retired URLs.
+
+### Added
+
+- Release archives include `spc-static-feed` and a saved Day 4 map. Verify
+  the archives with `provenance.jsonl` and `SHA256SUMS`. Run `spc-static-feed`
+  for live Days 1–8 over Wichita, append `--compare` for two archived outlooks
+  or pass `day4.geojson` to check Tulsa offline.
+- Look up the highest Day 4–8 severe probability contour at a point with
+  `StaticFeedClient::day4_8_map` or `parse_day4_8_map` for saved SPC GeoJSON.
+  Both exclude holes and keep forecast times even when no areas were drawn.
+- Compare two SPC forecasts for the same period with `archived_day4_8_map`
+  and `Day48Map::compare_at`. `quiet_reason()` distinguishes low potential
+  from low predictability when SPC draws no contours.
+- Download a [prebuilt preview](https://reddimus.github.io/spc-cpp/#starter-zip)
+  without signing in. The [source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip)
+  builds `spc-static-feed` as `myapp` against the deployed `main` SDK. Verify
+  any preview or starter ZIP with the published attestation bundle.
+- Build the C++ starter ZIP without Git or vcpkg. It uses system libcurl on
+  macOS and Linux and builds libcurl with Schannel on Windows. Existing
+  projects can use the same SHA-512-pinned `spc.cmake` or vcpkg manifest.
 
 ## [0.4.24] - 2026-12-11
 
