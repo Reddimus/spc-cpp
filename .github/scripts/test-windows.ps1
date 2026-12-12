@@ -72,8 +72,8 @@ foreach ($binary in Get-ChildItem "$prefix/bin/*.exe") {
 }
 if ($preview) {
     $feed = "$prefix/bin/spc-static-feed.exe"
-    if ((& $feed --version) -cne $buildVersion) { throw 'Preview version mismatch' }
-    $day4 = & $feed "$prefix/day4.geojson"
+    if ([string](& $feed --version) -cne $buildVersion) { throw 'Preview version mismatch' }
+    [string]$day4 = & $feed "$prefix/day4.geojson"
     if ($day4 -cne 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa') {
         throw "Unexpected Day 4 result: $day4"
     }

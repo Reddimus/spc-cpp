@@ -110,8 +110,11 @@ jobs:
           subject-checksums: starters.sha256
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'push' || needs.attest-starters.result == 'success')
+    needs: [build, attest-starters]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -184,8 +187,8 @@ jobs:
               throw 'Expected static libcurl with Schannel'
           }
           if ($env:PACKAGE -eq 'spc-preview') {
-              $version = .\build-windows\Release\myapp.exe --version
-              if (!$version.EndsWith("-preview.g$env:GITHUB_SHA")) {
+              [string]$version = .\build-windows\Release\myapp.exe --version
+              if ($version -cnotmatch "^[0-9]+\.[0-9]+\.[0-9]+-preview\.g$env:GITHUB_SHA$") {
                   throw 'Preview version mismatch'
               }
               [string]$sample = .\build-windows\Release\myapp.exe day4.geojson

@@ -150,7 +150,7 @@ Choose a project, check its [SHA-256](https://reddimus.github.io/spc-cpp/starter
 - [Stable starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) (`spc-starter`): build the Day 1 quick start with the pinned release.
 - [Source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip) (`spc-preview`): try Day 4–8 maps with the bundled `main` snapshot, not a signed release. Keep `spc-<commit>.tar` beside `spc.cmake`.
 
-**Prebuilt preview:** Sign in to GitHub, open a [successful CI push to main](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download the `spc-cpp-…-preview` artifact for your platform (30 days). It includes the SDK and commands, not a release. After verification, extract it and run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell).
+**Prebuilt preview:** Sign in to GitHub, open a [successful CI push to main](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download the `spc-cpp-…-preview` artifact for your platform (30 days). It includes the SDK and commands, not a release. After verification, extract it, enter its folder, and run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell).
 
 **Verify provenance** before running: use the archive name and the full commit ID from the run. For either source ZIP use the matching [Docs push](https://github.com/Reddimus/spc-cpp/actions/workflows/docs.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and replace `ci.yml` with `docs.yml`.
 
