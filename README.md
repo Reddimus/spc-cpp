@@ -5,13 +5,17 @@
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/cpp/23)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A lightweight C++23 client for NOAA Storm Prediction Center (SPC) severe-weather data: convective and fire-weather outlooks, mesoscale discussions, watches, and local storm reports. It reads [NOAA's ArcGIS services](https://mapservices.weather.noaa.gov/vector/rest/services/), [SPC's static GeoJSON feeds](https://www.spc.noaa.gov/gis/), and the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) archive with no API key required. The [API reference](https://reddimus.github.io/spc-cpp/) documents every call, type, and field; each release has its own copy, such as [v0.4.19](https://reddimus.github.io/spc-cpp/v0.4.19/).
+A C++23 library for reading NOAA Storm Prediction Center (SPC) outlooks, watches, mesoscale discussions and local storm reports. No API key required. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/). The maps here are saved examples, not live warnings.
 
-![NOAA SPC Day 2 Categorical Outlook parsed by spc-cpp](docs/assets/outlook-overview.png)
+![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
+
+**Why two matches?** Wichita falls inside the outer edges of both the slight (`SLGT`) and enhanced (`ENH`) risk areas. `point_in_feature` checks outer rings only. It ignores holes, so a match can include an excluded area. Points exactly on an edge can go either way.
+
+[Install](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.19 reference](https://reddimus.github.io/spc-cpp/v0.4.19/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ## Quick start
 
-Save this as `main.cpp` to fetch today's categorical outlook and check whether Wichita is inside any risk band:
+Save this as `main.cpp` to check Wichita against the live Day 1 outlook:
 
 ```cpp
 #include "spc/spc.hpp"
@@ -34,11 +38,16 @@ int main() {
 }
 ```
 
-Day 1 is today's outlook (`Day 1 bands: 0` is normal on a quiet day).
+`Day 1 bands: 0` is a successful response on a quiet day. A failed request prints an error instead. For a fixed example, run `make run-parse_outlook` from this repo. It prints `Wichita inside: true` for a sample rectangle without querying NOAA.
 
 ## Supported products
 
-![spc-cpp products parsed from real NOAA and IEM fixtures](docs/assets/products-demo.gif)
+<details>
+<summary>Show four example maps (9-second looping animation)</summary>
+
+![Day 1 storm categories, wind probabilities, fire risk, then archived watches and storm reports](docs/assets/products-demo.gif)
+
+</details>
 
 ```mermaid
 flowchart LR
@@ -65,9 +74,9 @@ flowchart LR
 | Watches, current or historical | `ArchiveClient::watches(timestamp)` |
 | Storm reports between two times | `ArchiveClient::storm_reports(start, end, office)` |
 
-- `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
-- `StaticFeedClient::day_categorical`, `day_probabilistic`, and `day4_8` fetch the same outlooks from SPC's GeoJSON files as a fallback. SPC's Day 4-8 files can lag a day behind ArcGIS, so check `issued_at` there.
-- `ArchiveClient` enforces a polite IEM limit (burst of 2 requests, then 1 per second); share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
+- For [NOAA ArcGIS](https://mapservices.weather.noaa.gov/vector/rest/services/), `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
+- `StaticFeedClient::day_categorical`, `day_probabilistic`, and `day4_8` fetch outlooks from [SPC's GeoJSON files](https://www.spc.noaa.gov/gis/) as a fallback. Day 4-8 files can lag a day behind ArcGIS, so check `issued_at` there.
+- `ArchiveClient` limits requests to the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) to a burst of 2, then 1 per second. Share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
 
 ## Install and build
 
@@ -181,7 +190,7 @@ const spc::ArcGISClient client{std::make_shared<MyTransport>()};
 
 ## Examples
 
-Run any [example](examples/) directly from a build: `make run-parse_outlook` (offline), `make run-arcgis`, `make run-static_feed`, `make run-fire_weather`, `make run-archive`, or `make run-watches`. The API reference shows each one with its calls linked: see [Examples](https://reddimus.github.io/spc-cpp/examples.html).
+Run `make run-` followed by an [example](examples/) name: `parse_outlook` (offline), `arcgis`, `static_feed`, `fire_weather`, `archive`, or `watches`. The [annotated examples](https://reddimus.github.io/spc-cpp/examples.html) link each call to its reference.
 
 ## Contributing and security
 
