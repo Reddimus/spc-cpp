@@ -114,7 +114,7 @@ flowchart LR
     AG --> NOAA["NOAA ArcGIS MapServers"]
     SF --> SPC["SPC Static GeoJSON"]
     AR --> IEM["IEM Archive API"]
-    NOAA --> Out["Typed payloads or CategoricalMap"]
+    NOAA --> Out["Typed payloads or point maps"]
     SPC --> Out
     IEM --> Archive["Watches and reports"]
 ```
@@ -126,6 +126,7 @@ flowchart LR
 | Probabilistic outlook, days 1-3 | `ArcGISClient::query_probabilistic(day, hazard)` |
 | Conditional intensity, days 1-3 | `ArcGISClient::query_conditional_intensity(day, hazard)` |
 | Severe outlook, days 4-8 | `ArcGISClient::query_day4_8(day)` |
+| Severe probability at a point, days 4-8 (main) | `StaticFeedClient::day4_8_map(day)` |
 | Fire weather, days 1-8 | `ArcGISClient::query_fire_weather(day)` |
 | Active mesoscale discussions | `ArcGISClient::query_active_md()` |
 | Any ArcGIS layer as raw JSON | `ArcGISClient::query_layer(service, layer_id, params)` |
@@ -133,7 +134,7 @@ flowchart LR
 | Storm reports between two times | `ArchiveClient::storm_reports(start, end, office)` |
 
 - For [NOAA ArcGIS](https://mapservices.weather.noaa.gov/vector/rest/services/), `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
-- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/) as a fallback. **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. The updated `day4_8` checks the forecast period and requires an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
+- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/). **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. On `main`, `day4_8` and `day4_8_map` check the forecast period and require an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
 - `ArchiveClient` limits requests to the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) to a burst of 2, then 1 per second. Share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
 
 ## Install and build
@@ -159,6 +160,8 @@ cmake --preset windows
 cmake --build build-windows --config Release --parallel
 .\build-windows\Release\myapp.exe
 ```
+
+**Unreleased Day 4–8 maps:** To use a local checkout of `main` instead of the starter's pinned release, add `-DFETCHCONTENT_SOURCE_DIR_SPC_CPP=/absolute/path/to/spc-cpp` to the `system` or `windows` configure command.
 
 ### CMake project
 
@@ -224,9 +227,12 @@ cmake --install build --prefix /your/prefix
 
 ## Errors and offline parsing
 
-For point lookups, use `query_categorical_map`, `StaticFeedClient::day_categorical_map` or `spc::parse_categorical_map(body)` (complete SPC GeoJSON). All return `Result<CategoricalMap>`. Invalid coordinates fail. Exact polygon edges can go either way.
+Both point maps exclude holes and reject invalid coordinates. Exact polygon edges can go either way.
 
-`map->validity_at(time)` checks the UTC period (upcoming, in effect, expired or unknown), not whether a newer map exists. If a refresh fails, report the error. If you also show a previous map, mark it as saved and show `issued_at()` and `valid_until()` when available. Never turn an error into `none`.
+- **Days 1–3:** `query_categorical_map`, `StaticFeedClient::day_categorical_map` and `spc::parse_categorical_map(body)` return `Result<CategoricalMap>`. `validity_at(time)` checks the UTC period, not whether a newer map exists.
+- **Days 4–8 (main):** [Fetch a map](examples/static_feed.cpp) or use `spc::parse_day4_8_map(body, day)` for saved SPC GeoJSON. `probability_at({lon, lat})` returns the highest matching contour (`0.15` means 15%). A successful `nullopt` means no contour covers that point, not zero risk. Even an empty map has issue and forecast times.
+
+If a refresh fails, report the error. If you show a previous map, mark it as saved and show `issued_at()` and `valid_until()` when available. Never turn an error into `none`.
 
 | Day 1–3 lookup | Saved Wichita result | Risk order |
 | --- | --- | --- |

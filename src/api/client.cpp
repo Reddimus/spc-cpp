@@ -323,6 +323,14 @@ struct StaticFeedClient::Impl {
 		return body_or_error(with_retry([&] { return http->get(url); }, retry),
 							 Feed404::NoActiveOutlook);
 	}
+
+	[[nodiscard]] Result<std::string> extended(std::int32_t day) const {
+		if (day < 4 || day > 8) {
+			return std::unexpected(
+				Error::invalid_request("extended outlook day must be between 4 and 8"));
+		}
+		return fetch(std::format("{}day{}otlk_prob.nolyr.geojson", kStaticOutlookBase, day));
+	}
 };
 
 StaticFeedClient::StaticFeedClient(ClientConfig config)
@@ -381,16 +389,19 @@ Result<ProbOutlookPayload> StaticFeedClient::day_probabilistic(std::int32_t day,
 }
 
 Result<Day48OutlookPayload> StaticFeedClient::day4_8(std::int32_t day) const try {
-	if (day < 4 || day > 8) {
-		return std::unexpected(
-			Error::invalid_request("extended outlook day must be between 4 and 8"));
-	}
-	return built_from(
-		impl_->fetch(std::format("{}day{}otlk_prob.nolyr.geojson", kStaticOutlookBase, day)),
-		[day](const Json& root) {
-			using namespace std::chrono;
-			return detail::current_day4_8(root, day, floor<seconds>(system_clock::now()));
-		});
+	return built_from(impl_->extended(day), [day](const Json& root) {
+		using namespace std::chrono;
+		return detail::current_day4_8(root, day, floor<seconds>(system_clock::now()));
+	});
+} catch (const std::exception&) {
+	return std::unexpected(current_failure());
+}
+
+Result<Day48Map> StaticFeedClient::day4_8_map(std::int32_t day) const try {
+	return built_from(impl_->extended(day), [day](const Json& root) {
+		using namespace std::chrono;
+		return detail::MapReader::extended(root, day, floor<seconds>(system_clock::now()));
+	});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }

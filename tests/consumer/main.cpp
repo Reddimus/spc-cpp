@@ -11,6 +11,15 @@ int main() {
 	const spc::StaticFeedClient feeds;
 	const spc::Result<spc::Day48OutlookPayload> bad_day = arcgis.query_day4_8(3);
 	const spc::Result<spc::CategoricalOutlookPayload> bad_category = feeds.day_categorical(4);
+	const spc::Result<spc::Day48Map> quiet = spc::parse_day4_8_map(
+		R"({"type":"FeatureCollection","features":[{"type":"Feature",
+		"geometry":{"type":"GeometryCollection","geometries":[]},
+		"properties":{"DN":0,"LABEL":"Potential Too Low","ISSUE":"202605160858",
+		"VALID":"202605231200","EXPIRE":"202605241200"}}]})",
+		8);
+	if (!quiet || !quiet->empty() || quiet->probability_at({-97, 38}).value()) {
+		return EXIT_FAILURE;
+	}
 	const spc::CategoricalOutlookPayload parsed = spc::parse_categorical(
 		R"({"features":[{"properties":{"LABEL":"SLGT"},"geometry":{"type":"Polygon",)"
 		R"("coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]})",

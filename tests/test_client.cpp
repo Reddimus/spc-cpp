@@ -25,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -186,6 +187,68 @@ constexpr std::string_view kQuietDay4 =
 	"properties":{"DN":0,"LABEL":"Potential Too Low","ISSUE":"202612020953",
 	"VALID":"202612051200","EXPIRE":"202612061200"}}]})";
 
+TEST(Day48Map, QuietIsDatedAndDistinctFromMissingOrInvalidData) {
+	using namespace std::chrono;
+	const Result<Day48Map> map = parse_day4_8_map(kQuietDay4, 4);
+	ASSERT_TRUE(map) << map.error().message;
+	EXPECT_TRUE(map->empty());
+	EXPECT_EQ(map->day(), 4);
+	EXPECT_EQ(map->issued_at(), sys_days{December / 2 / 2026} + 9h + 53min);
+	EXPECT_EQ(map->valid_from(), sys_days{December / 5 / 2026} + 12h);
+	EXPECT_EQ(map->valid_until(), sys_days{December / 6 / 2026} + 12h);
+	EXPECT_EQ(map->probability_at({-97, 38}).value(), std::nullopt);
+	for (const LonLat point :
+		 {LonLat{-181, 0}, LonLat{0, 91}, LonLat{std::numeric_limits<double>::quiet_NaN(), 0}}) {
+		EXPECT_EQ(outcome_of([&] { return map->probability_at(point); }),
+				  ErrorCode::InvalidRequest);
+	}
+	EXPECT_EQ(outcome_of([] { return parse_day4_8_map(kQuietDay4, 5); }), ErrorCode::ParseError);
+	EXPECT_EQ(outcome_of([] { return parse_day4_8_map("", 3); }), ErrorCode::InvalidRequest);
+}
+
+TEST(Day48Map, ChecksDayBeforeFetchAndDistinguishesMissingFromEmpty) {
+	const std::shared_ptr<RecordingTransport> transport = std::make_shared<RecordingTransport>();
+	transport->responses = {{404, "", {}}, empty_feature_collection()};
+	const StaticFeedClient client{transport};
+	EXPECT_EQ(outcome_of([&] { return client.day4_8_map(9); }), ErrorCode::InvalidRequest);
+	EXPECT_EQ(outcome_of([&] { return client.day4_8_map(8); }), ErrorCode::FeedUnavailable);
+	EXPECT_EQ(outcome_of([&] { return client.day4_8_map(4); }), ErrorCode::ParseError);
+	ASSERT_EQ(transport->requests.size(), 2u);
+	EXPECT_EQ(transport->requests.front(),
+			  "https://www.spc.noaa.gov/products/outlook/day8otlk_prob.nolyr.geojson");
+}
+
+TEST(Day48Map, ReturnsHighestDrawnProbabilityExcludingHolesButKeepingIslands) {
+	detail::Json root = detail::parse_root_or_throw(read_fixture("day4prob.nolyr.geojson"));
+	detail::Json& features = root["features"];
+	features[0]["geometry"] = detail::parse_root_or_throw(
+		R"({"type":"MultiPolygon","coordinates":[[[[0,0],[8,0],[8,8],[0,8],[0,0]],
+		[[2,2],[6,2],[6,6],[2,6],[2,2]]],[[[3,3],[5,3],[5,5],[3,5],[3,3]]]]})");
+	features.get_array().push_back(features[0]);
+	features[0]["properties"]["DN"] = 30;
+	features[0]["properties"]["LABEL"] = "0.30";
+	features[0]["geometry"] = detail::parse_root_or_throw(
+		R"({"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[0,2],[0,0]],
+		[[0.25,0.25],[0.25,0.75],[0.75,0.75],[0.75,0.25],[0.25,0.25]]]})");
+	const auto parse = [&] { return parse_day4_8_map(glz::write_json(root).value(), 4); };
+	const Result<Day48Map> map = parse();
+	ASSERT_TRUE(map) << map.error().message;
+	EXPECT_FALSE(map->empty());
+	EXPECT_EQ(map->probability_at({1, 1}).value(), 0.30);
+	EXPECT_EQ(map->probability_at({0.5, 0.5}).value(), 0.15);
+	EXPECT_EQ(map->probability_at({7, 7}).value(), 0.15);
+	EXPECT_EQ(map->probability_at({2.5, 4}).value(), std::nullopt);
+	EXPECT_EQ(map->probability_at({4, 4}).value(), 0.15);
+	EXPECT_EQ(map->probability_at({9, 9}).value(), std::nullopt);
+	std::swap(features[0], features[1]);
+	EXPECT_EQ(parse().value().probability_at({1, 1}).value(), 0.30);
+	root["exceededTransferLimit"] = true;
+	EXPECT_EQ(outcome_of(parse), ErrorCode::ParseError);
+	root["exceededTransferLimit"] = false;
+	root["features"][0]["geometry"]["coordinates"][0][1].get_array().pop_back();
+	EXPECT_EQ(outcome_of(parse), ErrorCode::ParseError);
+}
+
 TEST(StaticFeed, RejectsRetiredDay48FilesEvenWhenNoAreasWereDrawn) {
 	for (const std::string& body :
 		 {read_fixture("day4prob.nolyr.geojson"), std::string{kQuietDay4}}) {
@@ -194,6 +257,7 @@ TEST(StaticFeed, RejectsRetiredDay48FilesEvenWhenNoAreasWereDrawn) {
 		ASSERT_FALSE(result);
 		EXPECT_EQ(result.error().code, ErrorCode::ParseError);
 		EXPECT_TRUE(result.error().message.contains("stale")) << result.error().message;
+		EXPECT_EQ(outcome_of([&] { return client.day4_8_map(4); }), ErrorCode::ParseError);
 	}
 }
 
@@ -218,6 +282,10 @@ TEST(StaticFeed, ReturnsTheCurrentDay4Probability) {
 	ASSERT_TRUE(result) << result.error().message;
 	ASSERT_EQ(result->features.size(), 1u);
 	EXPECT_DOUBLE_EQ(result->features.front().probability, 0.15);
+	const Result<Day48Map> map = client.day4_8_map(4);
+	ASSERT_TRUE(map) << map.error().message;
+	EXPECT_EQ(map->issued_at(), issued);
+	EXPECT_EQ(map->probability_at({-92, 38}).value(), 0.15);
 }
 
 TEST(StaticFeed, ChecksDay48IssueBeforeDroppingQuietFeatures) {
@@ -258,6 +326,11 @@ TEST(StaticFeed, KeepsEveningForecastDaysAndRejectsMixedOrInvalidAreas) {
 	features[1] = features[0];
 	features[1]["properties"]["LABEL"] = "0.30";
 	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
+	features[1]["properties"]["DN"] = "1e-323";
+	features[1]["properties"]["LABEL"] = "0";
+	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
+	EXPECT_EQ(outcome_of([&] { return parse_day4_8_map(glz::write_json(root).value(), 4); }),
+			  ErrorCode::ParseError);
 	features[1] = features[0];
 	features[1]["geometry"] = nullptr;
 	EXPECT_THROW(detail::current_day4_8(root, 4, now), std::runtime_error);
