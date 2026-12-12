@@ -12,11 +12,10 @@ namespace spc {
 
 using detail::Json;
 
-MesoscalePayload detail::mesoscale_from_tree(const Json& root, detail::ProjectionBudget* budget) {
-	MesoscalePayload payload;
+void detail::append_page(MesoscalePayload& payload, const Json& root, ProjectionBudget* budget) {
 	const Json* features_node = detail::lookup(root, "features");
 	if (features_node == nullptr || !features_node->is_array()) {
-		return payload;
+		return;
 	}
 	detail::PayloadGeometryParser geometry_parser(root, budget);
 	for (const Json& feat : features_node->get_array()) {
@@ -39,11 +38,10 @@ MesoscalePayload detail::mesoscale_from_tree(const Json& root, detail::Projectio
 		}
 		payload.discussions.push_back(std::move(md));
 	}
-	return payload;
 }
 
 MesoscalePayload parse_mesoscale_discussions(std::string_view body) {
-	return detail::mesoscale_from_tree(detail::parse_root_or_throw(body));
+	return detail::from_tree(detail::parse_root_or_throw(body), MesoscalePayload{});
 }
 
 } // namespace spc

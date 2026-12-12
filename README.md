@@ -40,7 +40,9 @@ In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.
 bin/spc-outlook -97.34 37.69 --file sample.geojson
 ```
 
-For help, use `spc-outlook --help` (`bin/spc-outlook --help` in the archive). For a live outlook, replace `--file` and its path with `--day 1`, `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. The command rejects expired downloads, not saved files. The UTC period doesn't guarantee the latest issuance. `Matches: none` is not an all-clear.
+For a live outlook, replace `--file` and its path with `--day 1`, `--day 2` or `--day 3`. NOAA receives a map request, not your **longitude, latitude**. The command rejects expired downloads. Use `--file` to inspect a saved map offline, never as proof of current conditions. `Matches: none` is not an all-clear.
+
+Run `spc-outlook --help` for options. **New on main** ([build from source](#install-and-build) with `-DSPC_BUILD_CLI=ON`): `spc-outlook --guide` explains the highest match. From the repository root, run `build/spc-outlook --guide` and enter `file`, `tests/fixtures/arcgis_day2_categorical.geojson`, `-97.34` and `37.69` on separate lines.
 
 ## Quick start
 
@@ -49,6 +51,7 @@ Save this as `main.cpp` to check Wichita against the live Day 1 map:
 ```cpp
 #include "spc/spc.hpp"
 
+#include <chrono>
 #include <iostream>
 #include <string_view>
 #include <vector>
@@ -57,6 +60,12 @@ int main() {
     const spc::Result<spc::CategoricalMap> map = spc::ArcGISClient{}.query_categorical_map(1);
     if (!map) {
         std::cerr << map.error().message << "\n";
+        return 1;
+    }
+    using namespace std::chrono;
+    const sys_seconds now = floor<seconds>(system_clock::now());
+    if (map->validity_at(now) == spc::OutlookValidity::Expired) {
+        std::cerr << "Outlook expired. Check https://www.spc.noaa.gov/\n";
         return 1;
     }
     const spc::Result<std::vector<std::string_view>> labels = map->labels_at({-97.34, 37.69});
@@ -68,7 +77,7 @@ int main() {
 }
 ```
 
-Reuse the map for other locations. `Highest match: none` means the lookup succeeded but no band matched. `map->empty()` tells you whether the whole outlook was empty. Unlike the command, this example leaves the validity check to you.
+Reuse the map for other locations. `Highest match: none` means the lookup succeeded but no band matched. `map->empty()` tells you whether the whole outlook was empty.
 
 ## Supported products
 
@@ -178,7 +187,9 @@ cmake --install build --prefix /your/prefix
 
 ## Errors and offline parsing
 
-For point lookups, use `query_categorical_map`, `StaticFeedClient::day_categorical_map` or `spc::parse_categorical_map(body)` (complete SPC GeoJSON). All return `Result<CategoricalMap>`. Check `map->validity_at(time)` for an upcoming, in-effect, expired or unknown UTC period. Invalid coordinates fail. Exact polygon edges can go either way.
+For point lookups, use `query_categorical_map`, `StaticFeedClient::day_categorical_map` or `spc::parse_categorical_map(body)` (complete SPC GeoJSON). All return `Result<CategoricalMap>`. Invalid coordinates fail. Exact polygon edges can go either way.
+
+`map->validity_at(time)` checks the UTC period (upcoming, in effect, expired or unknown), not whether a newer map exists. If a refresh fails, report the error. If you also show a previous map, mark it as saved and show `issued_at()` and `valid_until()` when available. Never turn an error into `none`.
 
 | Day 1–3 lookup | Saved Wichita result | Risk order |
 | --- | --- | --- |

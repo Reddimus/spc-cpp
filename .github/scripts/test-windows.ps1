@@ -42,6 +42,8 @@ foreach ($file in 'LICENSE', 'glaze-LICENSE', 'curl-LICENSE', 'zlib-LICENSE') {
 }
 $sample = & "$prefix/bin/spc-outlook.exe" -97.34 37.69 --file "$prefix/sample.geojson"
 if ($sample -cnotcontains 'Matches: ENH') { throw "Unexpected saved outlook: $sample" }
+$guided = 'file', "$prefix/sample.geojson", '-97.34', '37.69' | & "$prefix/bin/spc-outlook.exe" --guide
+if ($guided -cnotcontains 'Highest match: Enhanced risk (ENH)') { throw "Unexpected guide: $guided" }
 
 Copy-Item tests/consumer consumer -Recurse
 Copy-Item "$prefix/vcpkg.json" consumer

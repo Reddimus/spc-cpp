@@ -7,7 +7,6 @@
 #include "models/json.hpp"
 
 #include <string>
-#include <utility>
 
 namespace spc {
 
@@ -56,55 +55,38 @@ std::uint8_t fire_severity_from_label(std::string_view label) noexcept {
 	return 0;
 }
 
-FireWeatherPayload detail::fire_weather_from_tree(const Json& root, std::int32_t day,
-												  FireWeatherLayer layer,
-												  detail::ProjectionBudget* budget) {
-	FireWeatherPayload payload;
-	payload.day = day;
-	const Json* features_node = detail::lookup(root, "features");
-	if (features_node == nullptr || !features_node->is_array()) {
-		return payload;
-	}
-	detail::PayloadGeometryParser geometry_parser(root, budget);
-	for (const Json& feat : features_node->get_array()) {
-		const Json* props = detail::feature_fields(feat);
-		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || geometry == nullptr) {
-			continue;
+void detail::append_page(FireWeatherPayload& payload, const Json& root, ProjectionBudget* budget,
+						 FireWeatherLayer layer) {
+	const auto read_band = [day = payload.day, layer](const Json& fields,
+													  FireWeatherFeature& area) {
+		area.label = first_string(fields, {"LABEL", "label"});
+		if (dn_value(fields) == 0.0 || area.label == "Probability Too Low") {
+			return false;
 		}
-		std::string label = detail::first_string(*props, {"LABEL", "label"});
-		// Band 0 is no risk; SPC's static files label it "No Areas".
-		if (detail::dn_value(*props) == 0.0 || label == "Probability Too Low") {
-			continue;
-		}
-		FireWeatherFeature f;
-		f.day = day;
-		f.layer = layer;
-		f.label = std::move(label);
+		area.day = day;
+		area.layer = layer;
 		if (day >= 3) {
-			f.probability = detail::normalized_probability(*props);
-			if (f.probability <= 0.0) {
-				continue; // before parsing, so a dropped area can't fail the payload
+			area.probability = normalized_probability(fields);
+			if (area.probability <= 0.0) {
+				return false;
 			}
-		} else if (f.label.empty()) {
-			f.label = label_from_dn(*props, layer);
-			if (f.label.empty()) {
-				continue; // no label and no known dn band
+		} else if (area.label.empty()) {
+			area.label = label_from_dn(fields, layer);
+			if (area.label.empty()) {
+				return false;
 			}
 		}
-		f.severity = fire_severity_from_label(f.label);
-		detail::read_outlook_times(*props, f);
-		f.rings = geometry_parser.parse(*geometry);
-		if (!f.rings.empty()) {
-			payload.features.push_back(std::move(f));
-		}
-	}
-	return payload;
+		area.severity = fire_severity_from_label(area.label);
+		return true;
+	};
+	append_outlook_areas(payload.features, root, budget, read_band);
 }
 
 FireWeatherPayload parse_fire_weather(std::string_view body, std::int32_t day,
 									  FireWeatherLayer layer) {
-	return detail::fire_weather_from_tree(detail::parse_root_or_throw(body), day, layer);
+	FireWeatherPayload payload{day, {}};
+	detail::append_page(payload, detail::parse_root_or_throw(body), nullptr, layer);
+	return payload;
 }
 
 } // namespace spc
