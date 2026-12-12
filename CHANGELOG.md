@@ -6,11 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.23] - 2026-12-11
+
 ### Added
 
 - `spc-outlook --guide` keeps your coordinates while you correct a file path,
   retry a download or inspect a saved map. It shows the time since issue when
-  known. A saved result after a failed download stays labeled and exits `1`.
+  known. If the download fails or the outlook has expired, choosing a saved
+  map shows a warning and exits `1`.
 
 ### Changed
 
