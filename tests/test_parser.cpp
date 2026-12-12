@@ -25,12 +25,6 @@ namespace {
 using namespace spc;
 
 TEST(LabelMappers, EachProductHasItsOwnScale) {
-	EXPECT_EQ(severity_from_label("TSTM"), 1);
-	EXPECT_EQ(severity_from_label("MRGL"), 1);
-	EXPECT_EQ(severity_from_label("SLGT"), 2);
-	EXPECT_EQ(severity_from_label("ENH"), 3);
-	EXPECT_EQ(severity_from_label("MDT"), 4);
-	EXPECT_EQ(severity_from_label("HIGH"), 5);
 	EXPECT_EQ(severity_from_label("UNKNOWN"), 0);
 	EXPECT_EQ(severity_from_label(""), 0);
 	// SLGT is a categorical band only.
@@ -325,7 +319,7 @@ TEST(Parser, CategoricalDnFallbackMapsSpcCodes) {
 		const char* label;
 		std::uint8_t severity;
 	};
-	for (const Case& c : {
+	for (const Case& sample : {
 			 Case{R"({"dn":2})", "TSTM", 1}, Case{R"({"dn":3})", "MRGL", 1},
 			 Case{R"({"dn":4})", "SLGT", 2}, Case{R"({"dn":5})", "ENH", 3},
 			 Case{R"({"dn":6})", "MDT", 4}, Case{R"({"dn":8})", "HIGH", 5},
@@ -333,20 +327,24 @@ TEST(Parser, CategoricalDnFallbackMapsSpcCodes) {
 			 Case{R"({"dn":5,"label":"SLGT"})", "SLGT", 2},
 			 Case{R"({"dn":"SLGT"})", "SLGT", 2}, // a dn that is already a label
 		 }) {
-		const CategoricalOutlookPayload p =
-			parse_categorical(geojson_feature(c.props, kValidGeoJsonPolygon), 1);
-		ASSERT_EQ(p.features.size(), 1u) << c.props;
-		EXPECT_EQ(p.features[0].label, c.label) << c.props;
-		EXPECT_EQ(p.features[0].severity, c.severity) << c.props;
+		SCOPED_TRACE(sample.props);
+		const std::string body = geojson_feature(sample.props, kValidGeoJsonPolygon);
+		const CategoricalOutlookPayload outlook = parse_categorical(body, 1);
+		ASSERT_EQ(outlook.features.size(), 1u);
+		EXPECT_EQ(outlook.features[0].label, sample.label);
+		EXPECT_EQ(outlook.features[0].severity, sample.severity);
+		EXPECT_EQ(severity_from_label(sample.label), sample.severity);
+		const Result<CategoricalMap> map = parse_categorical_map(body);
+		ASSERT_TRUE(map);
+		EXPECT_EQ(map->labels_at({-99.5, 39.5}), std::vector<std::string_view>{sample.label});
 	}
 
-	// Unknown labels, unused dn codes (including 7), and malformed strings are
-	// dropped.
-	for (const char* props : {R"({"LABEL":"XYZ"})", R"({"dn":0})", R"({"dn":7})", R"({"dn":"7"})",
-							  R"({"dn":"5xyz"})"}) {
-		EXPECT_TRUE(
-			parse_categorical(geojson_feature(props, kValidGeoJsonPolygon), 1).features.empty())
-			<< props;
+	for (const char* props :
+		 {R"({"LABEL":"XYZ"})", R"({"LABEL":"XYZ","dn":5})", R"({"dn":0})", R"({"dn":7})",
+		  R"({"dn":"7"})", R"({"dn":5.5})", R"({"dn":"5xyz"})"}) {
+		const std::string body = geojson_feature(props, kValidGeoJsonPolygon);
+		EXPECT_TRUE(parse_categorical(body, 1).features.empty()) << props;
+		EXPECT_FALSE(parse_categorical_map(body)) << props;
 	}
 }
 
