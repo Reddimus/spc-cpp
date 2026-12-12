@@ -42,7 +42,9 @@ class StarterTest(unittest.TestCase):
 
         def read(args, encoding=None):
             if "archive" in args:
-                self.assertIn("head", args)
+                self.assertIn("tar.umask=0022", args)
+                self.assertIn("core.autocrlf=false", args)
+                self.assertEqual(args[args.index("head") + 1:], ["CMakeLists.txt", "LICENSE", "cmake", "include", "src"])
                 return b"source tar"
             return sources[args[-1]]
 
@@ -55,9 +57,13 @@ class StarterTest(unittest.TestCase):
             self.assertEqual(archive.read("spc-preview/main.cpp"), b"preview app")
             self.assertEqual(archive.read("spc-preview/day4.geojson"), b"saved day 4")
             self.assertEqual(archive.read("spc-preview/LICENSE"), b"preview license")
-            self.assertNotIn("spc-preview/vcpkg.json", archive.namelist())
+            names = ["main.cpp", "day4.geojson", "CMakeLists.txt", "CMakePresets.json", "spc.cmake", "spc-head.tar", "LICENSE"]
+            self.assertCountEqual(archive.namelist(), ["spc-preview/" + name for name in names])
             presets = json.loads(archive.read("spc-preview/CMakePresets.json"))["configurePresets"]
             self.assertEqual([preset["name"] for preset in presets], ["system", "windows"])
+            system, windows = presets
+            self.assertEqual(system["cacheVariables"], {"CMAKE_BUILD_TYPE": "Release"})
+            self.assertEqual(windows["cacheVariables"], {"CMAKE_BUILD_TYPE": "Release", "SPC_FETCH_CURL": "ON"})
             cmake = archive.read("spc-preview/CMakeLists.txt")
             self.assertIn(b"include(spc.cmake)", cmake)
             self.assertNotIn(b"find_package(spc", cmake)
