@@ -11,7 +11,7 @@
 /// The headers' version, as macros so they also work in `#if`.
 #define SPC_VERSION_MAJOR 0
 #define SPC_VERSION_MINOR 4
-#define SPC_VERSION_PATCH 19
+#define SPC_VERSION_PATCH 20
 ///@}
 
 ///@{

@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.20] - 2026-12-11
+
 ### Added
 
 - `CategoricalMap` reads Day 1–3 GeoJSON from ArcGIS, static feeds or a saved
@@ -13,15 +15,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   validity. Existing parsers and `point_in_feature` still use outer rings only.
 - `spc-outlook` checks a point without writing C++. Build with `-DSPC_BUILD_CLI=ON`.
   Release archives for Ubuntu 24.04 x86-64 and macOS 13.4+ (universal) include
-  the command, a saved outlook and the CMake SDK. From the extracted directory,
-  run `bin/spc-outlook -97.34 37.69 --file sample.geojson` to try it offline.
+  the command, a saved outlook and the CMake SDK. Compare the archive's SHA-256
+  with `SHA256SUMS`, extract it and run `bin/spc-outlook -97.34 37.69 --file sample.geojson`
+  inside the folder. The saved Wichita example prints `Matches: ENH`.
 
 ### Documentation
 
 - The API reference opens on the README, diagrams included, and shows the six
   examples with their calls linked. Each release from 0.4.19 on keeps its own
   copy at `https://reddimus.github.io/spc-cpp/<tag>/`.
-- The map example explains overlapping matches and ignored holes. The demo
+- The map example shows why Wichita matches only `ENH` with the new API. The demo
   animation is opt-in, and new release pages link to their own source and examples.
 
 ## [0.4.19] - 2026-12-10

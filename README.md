@@ -11,46 +11,50 @@ A C++23 library for reading NOAA Storm Prediction Center (SPC) outlooks, watches
 
 **Why only enhanced risk?** Wichita falls inside the orange enhanced (`ENH`) area, in a hole in the yellow slight (`SLGT`) area. `CategoricalMap` excludes the hole. The older `point_in_feature` checks outer rings only and reports both. Points exactly on an edge can go either way.
 
-[Install](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.19 reference](https://reddimus.github.io/spc-cpp/v0.4.19/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+[Install](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.20 reference](https://reddimus.github.io/spc-cpp/v0.4.20/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ## Try the map without writing C++
 
-On `main` (not in v0.4.19), build the optional command with `-DSPC_BUILD_CLI=ON`. From the repository root:
+Download the [v0.4.20 archive](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.20) ending in `macos-universal.tar.gz` (macOS 13.4+, Intel or Apple silicon) or `Linux-x86_64.tar.gz` (Ubuntu 24.04 x86-64). No compiler needed. Compare `shasum -a 256 FILENAME` with the matching line in `SHA256SUMS`, then extract the archive and run this inside the folder:
 
 ```bash
-cmake -S . -B build -DSPC_BUILD_CLI=ON -DSPC_BUILD_TESTS=OFF
-cmake --build build --target spc-outlook --parallel
-./build/spc-outlook -97.34 37.69 --file tests/fixtures/arcgis_day2_categorical.geojson
+bin/spc-outlook -97.34 37.69 --file sample.geojson
 ```
 
-The saved map prints its UTC period and `Matches: ENH`. Omit `--file` and its path for Day 1, or use `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. An expired download fails; an expired file remains usable for history. `Matches: none` means no matching band, not an all-clear.
+```text
+Saved GeoJSON: expired (2026-05-18 12:00Z to 2026-05-19 12:00Z)
+Matches: ENH
+```
+
+Omit `--file sample.geojson` for Day 1 or replace it with `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. The command rejects expired downloads, not saved files. The UTC period doesn't guarantee the latest issuance. `Matches: none` is not an all-clear.
 
 ## Quick start
 
-Save this as `main.cpp` to check Wichita against the live Day 1 outlook:
+Save this as `main.cpp` to check Wichita against the live Day 1 map:
 
 ```cpp
 #include "spc/spc.hpp"
 
 #include <iostream>
+#include <string_view>
+#include <vector>
 
 int main() {
-    const spc::ArcGISClient client;
-    const spc::Result<spc::CategoricalOutlookPayload> day1 = client.query_categorical(1);
-    if (!day1) {
-        std::cerr << day1.error().message << "\n";
+    const spc::Result<spc::CategoricalMap> map = spc::ArcGISClient{}.query_categorical_map(1);
+    if (!map) {
+        std::cerr << map.error().message << "\n";
         return 1;
     }
-    std::cout << "Day 1 bands: " << day1->features.size() << "\n";
-    for (const spc::OutlookFeature& band : day1->features) {
-        if (spc::point_in_feature(-97.34, 37.69, band)) { // lon, lat of Wichita
-            std::cout << "Wichita is in " << band.label << "\n";
-        }
+    const spc::Result<std::vector<std::string_view>> labels = map->labels_at({-97.34, 37.69});
+    if (!labels) {
+        std::cerr << labels.error().message << "\n";
+        return 1;
     }
+    std::cout << "Highest match: " << (labels->empty() ? "none" : labels->back()) << "\n";
 }
 ```
 
-`Day 1 bands: 0` is a successful response on a quiet day. A failed request prints an error instead. For a fixed example, run `make run-parse_outlook` from this repo. It prints `Wichita inside: true` for a sample rectangle without querying NOAA.
+Reuse the map for other locations. `Highest match: none` means the lookup succeeded but no band matched. `map->empty()` tells you whether the whole outlook was empty. Unlike the command, this example leaves the validity check to you.
 
 ## Supported products
 
@@ -69,15 +73,15 @@ flowchart LR
     AG --> NOAA["NOAA ArcGIS MapServers"]
     SF --> SPC["SPC Static GeoJSON"]
     AR --> IEM["IEM Archive API"]
-    NOAA --> Out["Typed Payloads + point_in_feature"]
+    NOAA --> Out["Typed payloads or CategoricalMap"]
     SPC --> Out
-    IEM --> Out
+    IEM --> Archive["Watches and reports"]
 ```
 
 | Product | Call |
 | --- | --- |
 | Categorical outlook, days 1-3 | `ArcGISClient::query_categorical(day)` |
-| Categorical point lookups, days 1-3 (main) | `ArcGISClient::query_categorical_map(day)` |
+| Categorical point lookups, days 1-3 | `ArcGISClient::query_categorical_map(day)` |
 | Probabilistic outlook, days 1-3 | `ArcGISClient::query_probabilistic(day, hazard)` |
 | Conditional intensity, days 1-3 | `ArcGISClient::query_conditional_intensity(day, hazard)` |
 | Severe outlook, days 4-8 | `ArcGISClient::query_day4_8(day)` |
@@ -93,7 +97,7 @@ flowchart LR
 
 ## Install and build
 
-**Requirements:** CMake 3.31+ (`sudo snap install cmake --classic` on Ubuntu 24.04), a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC), and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via the included `vcpkg.json` manifest on Windows).
+**Source builds:** CMake 3.31+ (`sudo snap install cmake --classic` on Ubuntu 24.04), a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC), and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via the included `vcpkg.json` manifest on Windows).
 
 ### Option 1: CMake FetchContent
 
@@ -105,7 +109,7 @@ project(myapp LANGUAGES CXX)
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
-    GIT_TAG v0.4.19
+    GIT_TAG v0.4.20
 )
 FetchContent_MakeAvailable(spc_cpp)
 add_executable(myapp main.cpp)
@@ -122,6 +126,8 @@ cmake --build build --parallel
 
 ### Option 2: Install and `find_package`
 
+Use the extracted archive as `/your/prefix` to skip the source build. Otherwise, build and install from this repository (add `-DSPC_BUILD_CLI=ON` for the command):
+
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPC_BUILD_TESTS=OFF
 cmake --build build --parallel
@@ -129,11 +135,11 @@ cmake --install build --prefix /your/prefix
 ```
 
 ```cmake
-find_package(spc 0.4 REQUIRED)
+find_package(spc 0.4.20 REQUIRED)
 target_link_libraries(myapp PRIVATE spc::spc)
 ```
 
-Configure your consumer with `-DCMAKE_PREFIX_PATH=/your/prefix`. Pre-1.0 minor releases can change the API, so `0.4` matches `0.4.x` releases.
+Configure your consumer with `-DCMAKE_PREFIX_PATH=/your/prefix`. The quick start needs 0.4.20 or a later 0.4.x release. Pre-1.0 minor releases can change the API.
 
 ### Platform notes
 
@@ -143,7 +149,7 @@ Configure your consumer with `-DCMAKE_PREFIX_PATH=/your/prefix`. Pre-1.0 minor r
 
 ## Errors and offline parsing
 
-For repeated point lookups on `main`, use `query_categorical_map`, `StaticFeedClient::day_categorical_map` or `spc::parse_categorical_map(body)` on complete SPC GeoJSON. All three return `Result<CategoricalMap>`. Check `map->validity_at(time)` for an upcoming, in-effect, expired or unknown UTC period. This does not check for a newer issuance. `map->labels_at({lon, lat})` returns a result with distinct labels in increasing order (`TSTM` before `MRGL`); the last is highest if any match. Invalid coordinates fail rather than returning an empty list.
+`query_categorical_map`, `StaticFeedClient::day_categorical_map` and `spc::parse_categorical_map(body)` (complete SPC GeoJSON) return `Result<CategoricalMap>`. Check `map->validity_at(time)` for an upcoming, in-effect, expired or unknown UTC period. `labels_at` returns distinct matches in increasing order (`TSTM` before `MRGL`). Invalid coordinates fail rather than returning an empty list.
 
 Client calls return `spc::Result<T>` (`std::expected<T, spc::Error>`) and never throw on network or data errors.
 
