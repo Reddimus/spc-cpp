@@ -61,7 +61,7 @@ spots do not accumulate across releases.
 4. Tag and push `vX.Y.Z`:
 
    ```sh
-   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git tag -s vX.Y.Z -m "Release X.Y.Z"
    git push origin vX.Y.Z
    ```
 
