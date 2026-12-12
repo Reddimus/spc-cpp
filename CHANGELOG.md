@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Source builds and FetchContent now work with CMake 3.28, included in Ubuntu
+  24.04. Before CMake 3.31, the build uses Glaze's pinned headers directly.
+
 ## [0.4.22] - 2026-12-11
 
 ### Added
