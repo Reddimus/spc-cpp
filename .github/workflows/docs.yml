@@ -35,16 +35,26 @@ jobs:
           fetch-depth: 0 # the release tags, for the published site
       # Ubuntu 24.04's package, Doxygen 1.9.8. Other versions can warn about
       # different things, so check locally with this one.
-      - name: Install Doxygen
+      - name: Install Doxygen and starter dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends doxygen
+          sudo apt-get install -y --no-install-recommends doxygen libcurl4-openssl-dev
       - name: Build the reference
         run: make docs
         env:
           SPC_DOCS_VERSION: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
-      - name: Package the pinned C++ starter and manifest
-        run: python3 tools/package_starter.py
+      - name: Package and build the starter with system libcurl
+        run: |
+          for anchor in starter-zip vcpkg; do
+            grep -Fq "id=\"$anchor\"" build-docs/html/index.html
+            grep -Eq "href=\"(index\.html)?#$anchor\"" build-docs/html/index.html
+          done
+          python3 tools/package_starter.py
+          unzip -q build-docs/html/spc-starter.zip -d "$RUNNER_TEMP/Starter Project"
+          cd "$RUNNER_TEMP/Starter Project/spc-starter"
+          cmp spc.cmake "$GITHUB_WORKSPACE/build-docs/html/spc.cmake"
+          env -u VCPKG_ROOT cmake --preset system -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON
+          cmake --build build-system --parallel
       # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
       # existed are skipped.
       - name: Add each release

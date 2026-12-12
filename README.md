@@ -48,7 +48,7 @@ For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and 
 
 ## Quick start
 
-Check Wichita against the live Day 1 map. [Download the vcpkg starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) and follow the [build steps](#vcpkg), or save this as `main.cpp`:
+Check Wichita against the live Day 1 map. [Download the C++ starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) and follow the [build steps](#starter-zip), or save this as `main.cpp`:
 
 ```cpp
 #include "spc/spc.hpp"
@@ -140,6 +140,16 @@ flowchart LR
 
 For C++ use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC) and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via `vcpkg.json` on Windows).
 
+### Starter ZIP
+
+Extract the [starter ZIP](https://reddimus.github.io/spc-cpp/spc-starter.zip) and enter `spc-starter`. Use CMake 3.28+. On Windows or to build libcurl too, use [vcpkg](#vcpkg). On macOS and Linux, these commands download the pinned SDK source and use your system libcurl without Git or vcpkg:
+
+```bash
+cmake --preset system
+cmake --build build-system --parallel
+./build-system/myapp
+```
+
 ### CMake project
 
 Save `CMakeLists.txt` next to `main.cpp`. The quick start needs 0.4.20 or a later 0.4.x release. Pre-1.0 minor releases can change the API.
@@ -164,22 +174,20 @@ cmake --build build --parallel
 
 ### vcpkg
 
-The [starter ZIP](https://reddimus.github.io/spc-cpp/spc-starter.zip) includes the published SDK's quick start, a CMake preset and a manifest that pins both the project Git registry and the built-in dependencies. CMake builds the SDK and libcurl with your compiler.
-
-Set `VCPKG_ROOT` to your [vcpkg installation](https://learn.microsoft.com/vcpkg/get_started/get-started) and use CMake 3.28+. Extract to a path without spaces (OpenSSL builds can fail otherwise). In `spc-starter`, run:
+The [starter](#starter-zip) pins both the project's Git registry and the built-in dependencies. Set `VCPKG_ROOT` to your [vcpkg installation](https://learn.microsoft.com/vcpkg/get_started/get-started), then run:
 
 ```bash
 cmake --preset vcpkg
 cmake --build build --config Release
 ```
 
-Run `./build/myapp` or `./build/Release/myapp.exe` with Visual Studio. No prebuilt SDK or `CMAKE_PREFIX_PATH` is needed.
+Run `./build/myapp` or `./build/Release/myapp.exe` with Visual Studio. If the build path contains spaces, OpenSSL can fail. Add `-B /path/without/spaces` to the first command and use that directory instead of `build` afterward.
 
 **Existing project?** Save [vcpkg.json](https://reddimus.github.io/spc-cpp/vcpkg.json) beside `CMakeLists.txt` or merge its `spc-cpp` dependency and registry into your manifest. Configure with the vcpkg toolchain and use the same `find_package` call as above. Keep the pins in version control until you choose to update.
 
 ### From source
 
-Source builds need CMake 3.28+ (`sudo apt install cmake` on Ubuntu 24.04). To build with your project, replace the `find_package` line with this block and omit `-DCMAKE_PREFIX_PATH`:
+With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake) beside `CMakeLists.txt` and replace the `find_package` line with `include(spc.cmake)`. It pins the released SDK archive by SHA-512. To pin a Git tag instead, use:
 
 ```cmake
 include(FetchContent)

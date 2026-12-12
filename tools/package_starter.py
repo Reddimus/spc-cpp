@@ -24,6 +24,13 @@ def quick_start(readme, source):
         if len(matches) != 1:
             raise SystemExit(f"{source}: expected one {language} block containing {marker!r}")
         files[name] = matches[0]
+    files["CMakeLists.txt"], count = re.subn(
+        r"^find_package\(spc [0-9]+(?:\.[0-9]+){0,3} REQUIRED\)$",
+        r"if(SPC_FETCH_SDK)\n    include(spc.cmake)\nelse()\n    \g<0>\nendif()",
+        files["CMakeLists.txt"], flags=re.M,
+    )
+    if count != 1:
+        raise SystemExit(f"{source}: expected one versioned find_package(spc) line")
     return files
 
 
@@ -37,6 +44,19 @@ if pin["baseline"] != entry["version"] or pin["port-version"] != entry["port-ver
 tag = "refs/tags/v" + entry["version"]
 quick_start(Path("README.md").read_text(encoding="utf-8"), "README.md")
 released = quick_start(git("show", tag + ":README.md"), tag + ":README.md")
+port = git("show", "HEAD:ports/spc-cpp/portfile.cmake")
+hashes = re.findall(r'^[ \t]*REPO Reddimus/spc-cpp\s+REF "v\$\{VERSION\}"\s+'
+                    r'SHA512 ([0-9a-f]{128})[ \t]*$', port, re.M)
+if len(hashes) != 1:
+    raise SystemExit("Expected one spc-cpp source hash in the vcpkg port")
+fetch = f"""include(FetchContent)
+FetchContent_Declare(spc_cpp
+    URL https://github.com/Reddimus/spc-cpp/archive/{tag}.tar.gz
+    URL_HASH SHA512={hashes[0]}
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+)
+FetchContent_MakeAvailable(spc_cpp)
+"""
 manifest = encode({
     "builtin-baseline": json.loads(Path("vcpkg.json").read_bytes())["builtin-baseline"],
     "dependencies": ["spc-cpp"],
@@ -50,6 +70,11 @@ manifest = encode({
 presets = encode({
     "version": 3,
     "configurePresets": [{
+        "name": "system",
+        "condition": {"type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+        "binaryDir": "${sourceDir}/build-system",
+        "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "SPC_FETCH_SDK": "ON"},
+    }, {
         "name": "vcpkg",
         "binaryDir": "${sourceDir}/build",
         "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
@@ -58,11 +83,13 @@ presets = encode({
 })
 output = Path("build-docs/html")
 output.mkdir(parents=True, exist_ok=True)
+(output / "spc.cmake").write_bytes(fetch.encode())
 (output / "vcpkg.json").write_bytes(manifest.encode())
 with ZipFile(output / "spc-starter.zip", "w") as archive:
     for name, content in {
         **released,
         "CMakePresets.json": presets,
+        "spc.cmake": fetch,
         "vcpkg.json": manifest,
         "LICENSE": git("show", tag + ":LICENSE"),
     }.items():
