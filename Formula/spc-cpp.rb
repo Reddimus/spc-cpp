@@ -5,7 +5,7 @@ class SpcCpp < Formula
   sha256 "61808ce28f45902e5ca933af1c5ff075de90cc9eee7149262409900b3605ff21"
   license "MIT"
 
-  depends_on :macos
+  depends_on macos: :ventura
 
   def install
     odie "Requires macOS 13.4 or later" if MacOS.full_version < "13.4"
