@@ -49,14 +49,8 @@ hashes = re.findall(r'^[ \t]*REPO Reddimus/spc-cpp\s+REF "v\$\{VERSION\}"\s+'
                     r'SHA512 ([0-9a-f]{128})[ \t]*$', port, re.M)
 if len(hashes) != 1:
     raise SystemExit("Expected one spc-cpp source hash in the vcpkg port")
-fetch = f"""include(FetchContent)
-FetchContent_Declare(spc_cpp
-    URL https://github.com/Reddimus/spc-cpp/archive/{tag}.tar.gz
-    URL_HASH SHA512={hashes[0]}
-    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
-)
-FetchContent_MakeAvailable(spc_cpp)
-"""
+template = Path(__file__).with_name("spc.cmake.in").read_text(encoding="utf-8")
+fetch = template.replace("@SPC_REF@", tag).replace("@SPC_SHA512@", hashes[0])
 manifest = encode({
     "builtin-baseline": json.loads(Path("vcpkg.json").read_bytes())["builtin-baseline"],
     "dependencies": ["spc-cpp"],
@@ -74,6 +68,11 @@ presets = encode({
         "condition": {"type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows"},
         "binaryDir": "${sourceDir}/build-system",
         "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "SPC_FETCH_SDK": "ON"},
+    }, {
+        "name": "windows",
+        "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+        "binaryDir": "${sourceDir}/build-windows",
+        "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "SPC_FETCH_SDK": "ON", "SPC_FETCH_CURL": "ON"},
     }, {
         "name": "vcpkg",
         "binaryDir": "${sourceDir}/build",

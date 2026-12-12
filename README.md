@@ -138,16 +138,26 @@ flowchart LR
 
 ## Install and build
 
-For C++ use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC) and libcurl 7.86+ (`libcurl4-openssl-dev` on Ubuntu, built into macOS, or via `vcpkg.json` on Windows).
+Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC) and libcurl 7.86+. The Windows starter builds libcurl for you.
 
 ### Starter ZIP
 
-Extract the [starter ZIP](https://reddimus.github.io/spc-cpp/spc-starter.zip) and enter `spc-starter`. Use CMake 3.28+. On Windows or to build libcurl too, use [vcpkg](#vcpkg). On macOS and Linux, these commands download the pinned SDK source and use your system libcurl without Git or vcpkg:
+Extract the [starter ZIP](https://reddimus.github.io/spc-cpp/spc-starter.zip) and enter `spc-starter`. Both presets download the pinned release source with CMake 3.28+ and need neither Git nor [vcpkg](#vcpkg).
+
+**macOS and Linux:** Use system libcurl (built into macOS; install `libcurl4-openssl-dev` on Ubuntu).
 
 ```bash
 cmake --preset system
 cmake --build build-system --parallel
 ./build-system/myapp
+```
+
+**Windows:** Install Visual Studio's **Desktop development with C++** workload and a matching CMake (4.2+ for Visual Studio 2026). The preset builds static libcurl with Windows TLS (Schannel). To select a target, add `-A x64` or `-A ARM64` to the first command.
+
+```powershell
+cmake --preset windows
+cmake --build build-windows --config Release --parallel
+.\build-windows\Release\myapp.exe
 ```
 
 ### CMake project
@@ -187,7 +197,7 @@ Run `./build/myapp` or `./build/Release/myapp.exe` with Visual Studio. If the bu
 
 ### From source
 
-With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake) beside `CMakeLists.txt` and replace the `find_package` line with `include(spc.cmake)`. It pins the released SDK archive by SHA-512. To pin a Git tag instead, use:
+With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake) beside `CMakeLists.txt` and replace the `find_package` line with `include(spc.cmake)`. On Windows, add `-DSPC_FETCH_CURL=ON` when configuring to build libcurl too. The file pins the SDK and curl archives by SHA-512. To pin a Git tag instead, use:
 
 ```cmake
 include(FetchContent)
@@ -208,7 +218,7 @@ cmake --install build --prefix /your/prefix
 
 ### Platform notes
 
-- **Windows:** For the prebuilt SDK, use Visual Studio 2026 (CMake 4.2+), copy the ZIP's `vcpkg.json` next to `CMakeLists.txt` (or add `curl` to your manifest), and set `-DCMAKE_PREFIX_PATH` to the extracted SDK. For both prebuilt and source builds, configure Visual Studio with `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake` and `-A x64` or `-A ARM64` for your target. If using a ZIP, match its architecture. Build with `--config Release` and run `./build/Release/myapp.exe`.
+- **Windows:** For the prebuilt SDK, use Visual Studio 2026 (CMake 4.2+), copy the ZIP's `vcpkg.json` next to `CMakeLists.txt` (or add `curl` to your manifest), and set `-DCMAKE_PREFIX_PATH` to the extracted SDK. Configure with `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake` and `-A x64` or `-A ARM64` to match the ZIP. Build with `--config Release` and run `./build/Release/myapp.exe`.
 - **macOS:** Add `-DCMAKE_OSX_DEPLOYMENT_TARGET=13.4` to target older macOS releases, or `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` with the system libcurl for a universal binary.
 - **Installed downstream libraries:** Set `set(SPC_INSTALL ON)` before `FetchContent_MakeAvailable(spc_cpp)` so `install(EXPORT)` includes `spc-cpp` targets.
 

@@ -1,0 +1,34 @@
+include(FetchContent)
+if(SPC_FETCH_CURL)
+    enable_language(C)
+    block()
+        set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+        set(BUILD_SHARED_LIBS OFF)
+        set(BUILD_CURL_EXE OFF)
+        set(BUILD_TESTING OFF)
+        set(BUILD_EXAMPLES OFF)
+        set(BUILD_LIBCURL_DOCS OFF)
+        set(CURL_DISABLE_INSTALL ON)
+        set(CURL_USE_SCHANNEL ON)
+        set(CURL_USE_LIBPSL OFF)
+        set(CURL_USE_LIBSSH2 OFF)
+        set(CURL_ZLIB OFF)
+        set(CURL_BROTLI OFF)
+        set(CURL_ZSTD OFF)
+        set(USE_NGHTTP2 OFF)
+        set(USE_LIBIDN2 OFF)
+        FetchContent_Declare(CURL
+            URL https://curl.se/download/curl-8.24.0.tar.xz
+            URL_HASH SHA512=531973c6eaaa93bb8951c8f8a9e625eead002f729fa4a9cc6dd1d57f11df1f3c4e9f24d6c494e122a876034248dce4817b67c724ac429b44707225afd30da52c
+            EXCLUDE_FROM_ALL OVERRIDE_FIND_PACKAGE
+        )
+        FetchContent_MakeAvailable(CURL)
+    endblock()
+endif()
+
+FetchContent_Declare(spc_cpp
+    URL https://github.com/Reddimus/spc-cpp/archive/@SPC_REF@.tar.gz
+    URL_HASH SHA512=@SPC_SHA512@
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+)
+FetchContent_MakeAvailable(spc_cpp)
