@@ -134,7 +134,7 @@ flowchart LR
 | Storm reports between two times | `ArchiveClient::storm_reports(start, end, office)` |
 
 - For [NOAA ArcGIS](https://mapservices.weather.noaa.gov/vector/rest/services/), `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
-- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/). **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. On `main`, `day4_8` and `day4_8_map` check the forecast period and require an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
+- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/). **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. In the [source preview](#starter-zip), `day4_8` and `day4_8_map` check the forecast period and require an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
 - `ArchiveClient` limits requests to the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) to a burst of 2, then 1 per second. Share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
 
 ## Install and build
@@ -143,7 +143,10 @@ Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Appl
 
 ### Starter ZIP
 
-Extract the [starter ZIP](https://reddimus.github.io/spc-cpp/spc-starter.zip) and enter `spc-starter`. Both presets download the pinned release source with CMake 3.28+ and need neither Git nor [vcpkg](#vcpkg).
+Choose a project, check its [SHA-256](https://reddimus.github.io/spc-cpp/starters.sha256), then extract it and enter its folder. Both use CMake 3.28+ without Git or [vcpkg](#vcpkg).
+
+- [Stable starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) (`spc-starter`): build the Day 1 quick start with the pinned release.
+- [Source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip) (`spc-preview`): try Day 4–8 maps with the bundled `main` snapshot, not a signed release. Keep `spc-<commit>.tar` beside `spc.cmake`. To run offline after building, append `day4.geojson` to the **run** command. The May 16, 2026 sample prints `15% contour over Tulsa`. With no arguments, the example fetches live outlooks.
 
 **macOS and Linux:** Use system libcurl (built into macOS; install `libcurl4-openssl-dev` on Ubuntu).
 
@@ -160,8 +163,6 @@ cmake --preset windows
 cmake --build build-windows --config Release --parallel
 .\build-windows\Release\myapp.exe
 ```
-
-**Unreleased Day 4–8 maps:** To use a local checkout of `main` instead of the starter's pinned release, add `-DFETCHCONTENT_SOURCE_DIR_SPC_CPP=/absolute/path/to/spc-cpp` to the `system` or `windows` configure command.
 
 ### CMake project
 
@@ -187,7 +188,7 @@ cmake --build build --parallel
 
 ### vcpkg
 
-The [starter](#starter-zip) pins both the project's Git registry and the built-in dependencies. Set `VCPKG_ROOT` to your [vcpkg installation](https://learn.microsoft.com/vcpkg/get_started/get-started), then run:
+The [stable starter](#starter-zip) pins both the project's Git registry and the built-in dependencies. Set `VCPKG_ROOT` to your [vcpkg installation](https://learn.microsoft.com/vcpkg/get_started/get-started), then run:
 
 ```bash
 cmake --preset vcpkg

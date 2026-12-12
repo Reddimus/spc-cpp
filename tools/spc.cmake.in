@@ -27,7 +27,7 @@ if(SPC_FETCH_CURL)
 endif()
 
 FetchContent_Declare(spc_cpp
-    URL https://github.com/Reddimus/spc-cpp/archive/@SPC_REF@.tar.gz
+    URL @SPC_URL@
     URL_HASH SHA512=@SPC_SHA512@
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
 )

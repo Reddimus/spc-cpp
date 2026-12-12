@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,9 +35,44 @@ class StarterTest(unittest.TestCase):
             "refs/tags/v1.2.3:README.md": f"```cpp\nint main() {{}}\n```\n```cmake\n{find}\n```",
             "refs/tags/v1.2.3:LICENSE": "license",
             "HEAD": "head",
+            "head:examples/static_feed.cpp": "preview app",
+            "head:tests/fixtures/day4prob.nolyr.geojson": "saved day 4",
+            "head:LICENSE": "preview license",
         }
-        with patch("subprocess.check_output", side_effect=lambda args, encoding: sources[args[-1]]):
+
+        def read(args, encoding=None):
+            if "archive" in args:
+                self.assertIn("tar.umask=0022", args)
+                self.assertIn("core.autocrlf=false", args)
+                self.assertEqual(args[args.index("head") + 1:], ["CMakeLists.txt", "LICENSE", "cmake", "include", "src"])
+                return b"source tar"
+            return sources[args[-1]]
+
+        with patch("subprocess.check_output", side_effect=read):
             runpy.run_path(str(SCRIPT))
+
+    def test_preview_uses_only_bundled_sdk(self):
+        self.package()
+        with ZipFile("build-docs/html/spc-preview.zip") as archive:
+            self.assertEqual(archive.read("spc-preview/main.cpp"), b"preview app")
+            self.assertEqual(archive.read("spc-preview/day4.geojson"), b"saved day 4")
+            self.assertEqual(archive.read("spc-preview/LICENSE"), b"preview license")
+            names = ["main.cpp", "day4.geojson", "CMakeLists.txt", "CMakePresets.json", "spc.cmake", "spc-head.tar", "LICENSE"]
+            self.assertCountEqual(archive.namelist(), ["spc-preview/" + name for name in names])
+            presets = json.loads(archive.read("spc-preview/CMakePresets.json"))["configurePresets"]
+            self.assertEqual([preset["name"] for preset in presets], ["system", "windows"])
+            system, windows = presets
+            self.assertEqual(system["cacheVariables"], {"CMAKE_BUILD_TYPE": "Release"})
+            self.assertEqual(windows["cacheVariables"], {"CMAKE_BUILD_TYPE": "Release", "SPC_FETCH_CURL": "ON"})
+            cmake = archive.read("spc-preview/CMakeLists.txt")
+            self.assertIn(b"include(spc.cmake)", cmake)
+            self.assertNotIn(b"find_package(spc", cmake)
+            hook = archive.read("spc-preview/spc.cmake").decode()
+            self.assertNotIn("Reddimus/spc-cpp/archive", hook)
+            self.assertIn('URL "${CMAKE_CURRENT_LIST_DIR}/spc-head.tar"', hook)
+            source = archive.read("spc-preview/spc-head.tar")
+            self.assertEqual(source, b"source tar")
+            self.assertIn("URL_HASH SHA512=" + hashlib.sha512(source).hexdigest(), hook)
 
     def test_release_contents(self):
         self.package()

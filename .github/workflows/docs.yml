@@ -29,7 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      starter_sha256: ${{ steps.starter.outputs.sha256 }}
+      starter: ${{ steps.starter.outputs.starter }}
+      preview: ${{ steps.starter.outputs.preview }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +46,7 @@ jobs:
         run: make docs
         env:
           SPC_DOCS_VERSION: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
-      - name: Package and build the starter with system libcurl
+      - name: Build both starters and run the saved Day 4 example
         id: starter
         run: |
           for anchor in starter-zip vcpkg; do
@@ -53,12 +54,22 @@ jobs:
             grep -Eq "href=\"(index\.html)?#$anchor\"" build-docs/html/index.html
           done
           python3 tools/package_starter.py
-          echo "sha256=$(sha256sum build-docs/html/spc-starter.zip | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-          unzip -q build-docs/html/spc-starter.zip -d "$RUNNER_TEMP/Starter Project"
-          cd "$RUNNER_TEMP/Starter Project/spc-starter"
-          cmp spc.cmake "$GITHUB_WORKSPACE/build-docs/html/spc.cmake"
-          env -u VCPKG_ROOT cmake --preset system -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON
-          cmake --build build-system --parallel
+          cd build-docs/html
+          sha256sum spc-starter.zip spc-preview.zip > starters.sha256
+          for name in starter preview; do
+            echo "$name=$(sha256sum "spc-$name.zip" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+            unzip -q "spc-$name.zip" -d "$RUNNER_TEMP/Starter Project"
+            pushd "$RUNNER_TEMP/Starter Project/spc-$name"
+            env -u VCPKG_ROOT cmake --preset system -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON
+            cmake --build build-system --parallel
+            popd
+          done
+          cmp spc.cmake "$RUNNER_TEMP/Starter Project/spc-starter/spc.cmake"
+          cd "$RUNNER_TEMP/Starter Project/spc-preview"
+          cmp main.cpp "$GITHUB_WORKSPACE/examples/static_feed.cpp"
+          cmp day4.geojson "$GITHUB_WORKSPACE/tests/fixtures/day4prob.nolyr.geojson"
+          sample=$(./build-system/myapp day4.geojson)
+          grep -Fx 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa' <<<"$sample"
       # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
       # existed are skipped.
       - name: Add each release
@@ -104,6 +115,7 @@ jobs:
     strategy:
       matrix:
         os: [windows-2025, windows-11-arm]
+        package: [starter, preview]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -115,22 +127,29 @@ jobs:
         shell: pwsh
         env:
           SITE: ${{ needs.deploy.outputs.site }}
-          STARTER_SHA256: ${{ needs.build.outputs.starter_sha256 }}
+          PACKAGE: spc-${{ matrix.package }}
+          STARTER_SHA256: ${{ needs.build.outputs[matrix.package] }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $zip = "$env:PACKAGE.zip"
           if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-              tar -xf artifact.tar ./spc-starter.zip
+              tar -xf artifact.tar "./$zip"
           } else {
-              $url = "$($env:SITE.TrimEnd('/'))/spc-starter.zip?run=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+              $url = "$($env:SITE.TrimEnd('/'))/${zip}?run=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
               foreach ($attempt in 1..5) {
                   if ($attempt -gt 1) { Start-Sleep -Seconds 10 }
-                  Invoke-WebRequest "$url-$attempt" -OutFile spc-starter.zip -TimeoutSec 30 -MaximumRetryCount 2
-                  if ((Get-FileHash spc-starter.zip).Hash -eq $env:STARTER_SHA256) { break }
+                  try {
+                      Invoke-WebRequest "$url-$attempt" -OutFile $zip -TimeoutSec 30
+                  } catch {
+                      if ($attempt -eq 5) { throw }
+                      continue
+                  }
+                  if ((Get-FileHash $zip).Hash -eq $env:STARTER_SHA256) { break }
               }
           }
-          if ((Get-FileHash spc-starter.zip).Hash -ne $env:STARTER_SHA256) { throw 'Starter ZIP mismatch' }
-          Expand-Archive spc-starter.zip 'Starter Project'
-          Set-Location 'Starter Project/spc-starter'
+          if ((Get-FileHash $zip).Hash -ne $env:STARTER_SHA256) { throw 'Starter ZIP mismatch' }
+          Expand-Archive $zip 'Starter Project'
+          Set-Location "Starter Project/$env:PACKAGE"
           $env:VCPKG_ROOT = $null
           $platform = if ($env:RUNNER_ARCH -eq 'ARM64') { 'ARM64' } else { 'x64' }
           cmake --preset windows -A $platform -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON
@@ -141,4 +160,11 @@ jobs:
               $config -notcontains '#define USE_SCHANNEL 1' -or $imports -notcontains '  Name: KERNEL32.dll' -or
               $imports -match '^  Name: .*(curl|libssl|libcrypto).*\.dll$') {
               throw 'Expected static libcurl with Schannel'
+          }
+          if ($env:PACKAGE -eq 'spc-preview') {
+              [string]$sample = .\build-windows\Release\myapp.exe day4.geojson
+              if ($sample -cne 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa') {
+                  throw "Unexpected Day 4 result: $sample"
+              }
+              $sample
           }
