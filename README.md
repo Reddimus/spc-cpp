@@ -7,7 +7,7 @@
 
 Check a location against a NOAA Storm Prediction Center (SPC) outlook from the terminal or C++23. No API key required. These maps are saved examples, not live warnings. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/).
 
-[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.22 reference](https://reddimus.github.io/spc-cpp/v0.4.22/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.23 reference](https://reddimus.github.io/spc-cpp/v0.4.23/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
@@ -28,11 +28,11 @@ brew install reddimus/spc-cpp/spc-cpp
 spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.geojson"
 ```
 
-**Direct download:** Replace `FILENAME` with the download's name. Compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.22/SHA256SUMS), then extract the whole archive.
+**Direct download:** Replace `FILENAME` with the download's name. Compare its hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/SHA256SUMS), then extract the whole archive.
 
-- [Windows x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.22/spc-cpp-0.4.22-Windows-x86_64.zip) needs the [latest Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). In PowerShell: `(Get-FileHash FILENAME).Hash`.
-- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.22/spc-cpp-0.4.22-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
-- [Ubuntu 24.04 x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.22/spc-cpp-0.4.22-Linux-x86_64.tar.gz) needs `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
+- [Windows x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/spc-cpp-0.4.23-Windows-x86_64.zip) needs the [latest Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). In PowerShell: `(Get-FileHash FILENAME).Hash`.
+- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/spc-cpp-0.4.23-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
+- [Ubuntu 24.04 x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.23/spc-cpp-0.4.23-Linux-x86_64.tar.gz) needs `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
 
 In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.69 --file sample.geojson` in PowerShell, or on macOS and Linux:
 
@@ -44,7 +44,7 @@ bin/spc-outlook -97.34 37.69 --file sample.geojson
 
 For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and its path with `--day 1`, `--day 2` or `--day 3`. NOAA receives a map request, not your **longitude, latitude**. The command rejects expired downloads. `Matches: none` is not an all-clear.
 
-**If a download fails or has expired** (current checkout), type `retry` in the guide or `file` to inspect a saved map at the same location. The guide shows the issue time and age when available. A saved map cannot confirm current conditions: the live lookup still exits `1`. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
+**If a download fails or the outlook has expired**, type `retry` in the guide to try the same day again, or `file` to inspect a saved map at the same location. Choosing `file` at this prompt still exits `1` because a saved map cannot confirm current conditions. The guide shows the issue time and age when available. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
 
 ## Quick start
 
@@ -162,13 +162,13 @@ cmake --build build --parallel
 
 ### From source
 
-The current checkout builds with CMake 3.28+ (`sudo apt install cmake` on Ubuntu 24.04). The v0.4.22 tag below still needs 3.31+. To build with your project, replace the `find_package` line with this block and omit `-DCMAKE_PREFIX_PATH`:
+Source builds need CMake 3.28+ (`sudo apt install cmake` on Ubuntu 24.04). To build with your project, replace the `find_package` line with this block and omit `-DCMAKE_PREFIX_PATH`:
 
 ```cmake
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
-    GIT_TAG v0.4.22
+    GIT_TAG v0.4.23
 )
 FetchContent_MakeAvailable(spc_cpp)
 ```
