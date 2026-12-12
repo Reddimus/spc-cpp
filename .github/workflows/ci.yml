@@ -29,6 +29,8 @@ jobs:
             options: -DSPC_BUILD_BENCHMARKS=ON
           - check: build-linux-newest-gcc
             os: ubuntu-latest
+          - check: build-linux-arm64
+            os: ubuntu-24.04-arm
           - check: build-linux-libcxx
             os: ubuntu-24.04
             packages: clang-18 libc++-18-dev libc++abi-18-dev
@@ -61,6 +63,9 @@ jobs:
         env:
           OPTIONS: ${{ matrix.options }}
         run: make test CMAKE_ARGS="-DSPC_WARNINGS_AS_ERRORS=ON $OPTIONS"
+      - name: Check the ARM64 SDK and command
+        if: matrix.check == 'build-linux-arm64'
+        run: ./tools/test_consumers.sh
       - name: Smoke benchmarks, verify fixtures and lint
         if: matrix.check == 'build-linux'
         run: |
@@ -172,7 +177,16 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   build-windows:
-    runs-on: windows-2025
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: build-windows
+            os: windows-2025
+          - check: build-windows-arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\.vcpkg-cache,readwrite
@@ -188,8 +202,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vcpkg-cache
-          key: vcpkg-x64-windows-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-x64-windows-
+          key: vcpkg-${{ runner.arch }}-windows-cli-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ runner.arch }}-windows-cli-
       - name: Test MSVC and the extracted Windows SDK and CLI
         run: ./.github/scripts/test-windows.ps1
 
