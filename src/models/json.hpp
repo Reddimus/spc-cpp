@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace spc::detail {
@@ -144,13 +145,30 @@ std::string first_string(const Json& obj, std::initializer_list<const char*> key
 /// The first non-empty SPC timestamp among `keys`, converted to ISO 8601.
 std::string first_timestamp(const Json& obj, std::initializer_list<const char*> keys);
 
-/// Set an outlook feature's issued_at, valid_from, and valid_until from SPC's
-/// ISSUE, VALID, and EXPIRE fields, so every product reads the same keys.
-template <class Feature>
-void read_outlook_times(const Json& fields, Feature& feature) {
-	feature.issued_at = first_timestamp(fields, {"ISSUE", "issue"});
-	feature.valid_from = first_timestamp(fields, {"VALID", "valid"});
-	feature.valid_until = first_timestamp(fields, {"EXPIRE", "expire"});
+template <class Feature, class ReadBand>
+void append_outlook_areas(std::vector<Feature>& areas, const Json& root, ProjectionBudget* budget,
+						  const ReadBand& read_band) {
+	const Json* features = lookup(root, "features");
+	if (!features || !features->is_array()) {
+		return;
+	}
+	PayloadGeometryParser parser(root, budget);
+	for (const Json& entry : features->get_array()) {
+		const Json* fields = feature_fields(entry);
+		const Json* geometry = lookup(entry, "geometry");
+		Feature feature;
+		if (!fields || !geometry || !read_band(*fields, feature)) {
+			continue;
+		}
+		feature.rings = parser.parse(*geometry);
+		if (feature.rings.empty()) {
+			continue;
+		}
+		feature.issued_at = first_timestamp(*fields, {"ISSUE", "issue"});
+		feature.valid_from = first_timestamp(*fields, {"VALID", "valid"});
+		feature.valid_until = first_timestamp(*fields, {"EXPIRE", "expire"});
+		areas.push_back(std::move(feature));
+	}
 }
 
 /// `value` as an int32, or nullopt when it is NaN, infinite, or out of range.

@@ -26,77 +26,34 @@ std::uint8_t cig_severity_from_label(std::string_view label) noexcept {
 	return 0;
 }
 
-Day48OutlookPayload detail::day4_8_from_tree(const Json& root, std::int32_t day,
-											 detail::ProjectionBudget* budget) {
-	Day48OutlookPayload payload;
-	payload.day = day;
-	const Json* features_node = detail::lookup(root, "features");
-	if (features_node == nullptr || !features_node->is_array()) {
-		return payload;
-	}
-	detail::PayloadGeometryParser geometry_parser(root, budget);
-	for (const Json& feat : features_node->get_array()) {
-		const Json* props = detail::feature_fields(feat);
-		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || geometry == nullptr) {
-			continue;
-		}
-		Day48Feature f;
-		f.day = day;
-		f.label = detail::first_string(*props, {"LABEL", "label"});
-		f.probability = detail::normalized_probability(*props);
-		if (f.probability <= 0.0) {
-			continue; // before parsing, so a dropped area can't fail the payload
-		}
-		detail::read_outlook_times(*props, f);
-		f.rings = geometry_parser.parse(*geometry);
-		if (!f.rings.empty()) {
-			payload.features.push_back(std::move(f));
-		}
-	}
-	return payload;
+void detail::append_page(Day48OutlookPayload& payload, const Json& root, ProjectionBudget* budget) {
+	const auto read_band = [day = payload.day](const Json& fields, Day48Feature& area) {
+		area.day = day;
+		area.label = first_string(fields, {"LABEL", "label"});
+		area.probability = normalized_probability(fields);
+		return area.probability > 0.0;
+	};
+	append_outlook_areas(payload.features, root, budget, read_band);
 }
 
 Day48OutlookPayload parse_day4_8(std::string_view body, std::int32_t day) {
-	return detail::day4_8_from_tree(detail::parse_root_or_throw(body), day);
+	return detail::from_tree(detail::parse_root_or_throw(body), Day48OutlookPayload{day, {}});
 }
 
-ConditionalIntensityPayload
-detail::conditional_intensity_from_tree(const Json& root, std::int32_t day, std::string hazard,
-										detail::ProjectionBudget* budget) {
-	ConditionalIntensityPayload payload;
-	payload.day = day;
-	payload.hazard = std::move(hazard);
-	const Json* features_node = detail::lookup(root, "features");
-	if (features_node == nullptr || !features_node->is_array()) {
-		return payload;
-	}
-	detail::PayloadGeometryParser geometry_parser(root, budget);
-	for (const Json& feat : features_node->get_array()) {
-		const Json* props = detail::feature_fields(feat);
-		const Json* geometry = detail::lookup(feat, "geometry");
-		if (props == nullptr || geometry == nullptr) {
-			continue;
-		}
-		ConditionalIntensityFeature f;
-		f.label = detail::first_string(*props, {"LABEL", "label"});
-		if (f.label.empty()) {
-			continue;
-		}
-		f.cig_level = cig_severity_from_label(f.label);
-		detail::read_outlook_times(*props, f);
-		f.rings = geometry_parser.parse(*geometry);
-		if (!f.rings.empty()) {
-			payload.features.push_back(std::move(f));
-		}
-	}
-	return payload;
+void detail::append_page(ConditionalIntensityPayload& payload, const Json& root,
+						 ProjectionBudget* budget) {
+	const auto read_band = [](const Json& fields, ConditionalIntensityFeature& area) {
+		area.label = first_string(fields, {"LABEL", "label"});
+		area.cig_level = cig_severity_from_label(area.label);
+		return !area.label.empty();
+	};
+	append_outlook_areas(payload.features, root, budget, read_band);
 }
 
 ConditionalIntensityPayload parse_conditional_intensity(std::string_view body, std::int32_t day,
 														std::string hazard) {
-	return detail::conditional_intensity_from_tree(detail::parse_root_or_throw(body), day,
-												   std::move(hazard));
+	return detail::from_tree(detail::parse_root_or_throw(body),
+							 ConditionalIntensityPayload{day, std::move(hazard), {}});
 }
 
 } // namespace spc

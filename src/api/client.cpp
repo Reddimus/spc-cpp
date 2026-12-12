@@ -15,10 +15,8 @@
 #include <cstdint>
 #include <exception>
 #include <format>
-#include <iterator>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -192,16 +190,6 @@ Result<std::string> body_or_error(Result<HttpResponse> response, Feed404 semanti
 	return std::unexpected(Error::from_response(response->status_code, response->body, semantics));
 }
 
-/// Run `parse` and turn the std::exception it throws into a ParseError.
-template <typename Parse>
-Result<std::invoke_result_t<const Parse&>> parsed(const Parse& parse) {
-	try {
-		return parse();
-	} catch (const std::exception&) {
-		return std::unexpected(current_failure());
-	}
-}
-
 /// Free `text`'s buffer now; clear() would keep the capacity.
 void release(std::string& text) noexcept {
 	std::string{}.swap(text);
@@ -215,14 +203,12 @@ Result<std::invoke_result_t<const Build&, const Json&>> built_from(Result<std::s
 	if (!body) {
 		return std::unexpected(std::move(body.error()));
 	}
-	return parsed([&] {
-		glz::expected<Json, std::string> root = detail::parse_owned_root(*body);
-		release(*body);
-		if (!root) {
-			throw std::runtime_error(root.error());
-		}
-		return build(*root);
-	});
+	glz::expected<Json, std::string> root = detail::parse_owned_root(*body);
+	release(*body);
+	if (!root) {
+		return std::unexpected(Error::parse(std::move(root.error())));
+	}
+	return build(*root);
 }
 
 // ===== ArcGIS paging =====
@@ -355,7 +341,9 @@ Result<CategoricalOutlookPayload> StaticFeedClient::day_categorical(std::int32_t
 	}
 	return built_from(
 		impl_->fetch(std::format("{}day{}otlk_cat.nolyr.geojson", kStaticOutlookBase, day)),
-		[day](const Json& root) { return detail::categorical_from_tree(root, day); });
+		[day](const Json& root) {
+			return detail::from_tree(root, CategoricalOutlookPayload{day, {}});
+		});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -387,7 +375,7 @@ Result<ProbOutlookPayload> StaticFeedClient::day_probabilistic(std::int32_t day,
 		day == 3 ? std::format("{}day3otlk_prob.nolyr.geojson", kStaticOutlookBase)
 				 : std::format("{}day{}otlk_{}.nolyr.geojson", kStaticOutlookBase, day, tag);
 	return built_from(impl_->fetch(url), [day, normalized](const Json& root) {
-		return detail::probabilistic_from_tree(root, day, normalized);
+		return detail::from_tree(root, ProbOutlookPayload{day, std::string{normalized}, {}});
 	});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
@@ -398,8 +386,9 @@ Result<Day48OutlookPayload> StaticFeedClient::day4_8(std::int32_t day) const try
 		return std::unexpected(
 			Error::invalid_request("extended outlook day must be between 4 and 8"));
 	}
-	return built_from(impl_->fetch(std::format("{}day{}prob.nolyr.geojson", kStaticDay48Base, day)),
-					  [day](const Json& root) { return detail::day4_8_from_tree(root, day); });
+	return built_from(
+		impl_->fetch(std::format("{}day{}prob.nolyr.geojson", kStaticDay48Base, day)),
+		[day](const Json& root) { return detail::from_tree(root, Day48OutlookPayload{day, {}}); });
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -463,7 +452,7 @@ struct ArcGISClient::Impl {
 	/// Fetch every page of `query`, charge each to `budget`, and hand `on_page`
 	/// the page's body and tree as it arrives. `on_page` may take the body.
 	template <typename OnPage>
-		requires std::is_invocable_r_v<Result<void>, const OnPage&, std::string&, const Json&>
+		requires std::is_void_v<std::invoke_result_t<const OnPage&, std::string&, const Json&>>
 	[[nodiscard]] Result<void> paged(const LayerQuery& query, CallBudget& budget,
 									 const OnPage& on_page) const {
 		ArcGISPager pager;
@@ -479,10 +468,7 @@ struct ArcGISClient::Impl {
 				return std::unexpected(
 					Error::server("ArcGIS reported a truncated page containing no records"));
 			}
-			Result<void> accepted = on_page(fetched->body, fetched->page.root);
-			if (!accepted) {
-				return accepted;
-			}
+			on_page(fetched->body, fetched->page.root);
 			pager.advance(envelope.feature_count, envelope.exceeded_transfer_limit);
 		}
 		if (pager.page_limit_reached()) {
@@ -492,30 +478,13 @@ struct ArcGISClient::Impl {
 		return {};
 	}
 
-	/// Page through `query`, build each page's payload from its tree with
-	/// `build`, and move the page's `items` into `payload`. Each page's body is
-	/// freed before its payload is built, so the two are never alive together.
-	template <typename Payload, typename Item, typename Build>
-	[[nodiscard]] Result<Payload> paged_into(const LayerQuery& query, CallBudget& budget,
-											 Payload payload, std::vector<Item> Payload::*items,
-											 const Build& build) const {
-		Result<void> done =
-			paged(query, budget, [&](std::string& body, const Json& root) -> Result<void> {
-				release(body);
-				Result<Payload> page = parsed([&] { return build(root); });
-				if (!page) {
-					return std::unexpected(std::move(page.error()));
-				}
-				std::vector<Item>& target = payload.*items;
-				std::vector<Item>& source = (*page).*items;
-				if (target.empty()) {
-					target = std::move(source);
-				} else {
-					target.insert(target.end(), std::make_move_iterator(source.begin()),
-								  std::make_move_iterator(source.end()));
-				}
-				return {};
-			});
+	template <typename Payload>
+	[[nodiscard]] Result<Payload> product(const LayerQuery& query, Payload payload) const {
+		CallBudget budget = call_budget();
+		Result<void> done = paged(query, budget, [&](std::string& body, const Json& root) {
+			release(body);
+			detail::append_page(payload, root, &budget.projection());
+		});
 		if (!done) {
 			return std::unexpected(std::move(done.error()));
 		}
@@ -539,13 +508,11 @@ Result<CategoricalMap> ArcGISClient::query_categorical_map(std::int32_t day) con
 	}
 	CallBudget budget = impl_->call_budget();
 	CategoricalMap map;
-	Result<void> done =
-		impl_->paged(product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget,
-					 [&map](std::string& body, const Json& root) -> Result<void> {
-						 release(body);
-						 detail::MapReader::append(map, root);
-						 return {};
-					 });
+	Result<void> done = impl_->paged(product_layer(kArcGisOutlooks, descriptor->id, "geojson"),
+									 budget, [&map](std::string& body, const Json& root) {
+										 release(body);
+										 detail::MapReader::append(map, root);
+									 });
 	if (!done) {
 		return std::unexpected(std::move(done.error()));
 	}
@@ -560,15 +527,8 @@ Result<CategoricalOutlookPayload> ArcGISClient::query_categorical(std::int32_t d
 		return std::unexpected(
 			Error::invalid_request("categorical outlook day must be 1, 2, or 3"));
 	}
-	CategoricalOutlookPayload seed;
-	seed.day_offset = day;
-	CallBudget budget = impl_->call_budget();
-	// Request GeoJSON to match parse_categorical().
-	return impl_->paged_into(product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget,
-							 std::move(seed), &CategoricalOutlookPayload::features,
-							 [day, projection = &budget.projection()](const Json& root) {
-								 return detail::categorical_from_tree(root, day, projection);
-							 });
+	return impl_->product(product_layer(kArcGisOutlooks, descriptor->id, "geojson"),
+						  CategoricalOutlookPayload{day, {}});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -580,16 +540,8 @@ Result<ProbOutlookPayload> ArcGISClient::query_probabilistic(std::int32_t day,
 	if (descriptor == nullptr) {
 		return std::unexpected(unsupported_probability());
 	}
-	ProbOutlookPayload seed;
-	seed.day_offset = day;
-	seed.hazard = normalized;
-	CallBudget budget = impl_->call_budget();
-	return impl_->paged_into(
-		product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget, std::move(seed),
-		&ProbOutlookPayload::features,
-		[day, normalized, projection = &budget.projection()](const Json& root) {
-			return detail::probabilistic_from_tree(root, day, normalized, projection);
-		});
+	return impl_->product(product_layer(kArcGisOutlooks, descriptor->id, "geojson"),
+						  ProbOutlookPayload{day, std::string{normalized}, {}});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -604,17 +556,8 @@ ArcGISClient::query_conditional_intensity(std::int32_t day, std::string_view haz
 			Error::invalid_request("conditional intensity requires tornado, hail, or wind on day 1 "
 								   "or 2, or severe on day 3"));
 	}
-	ConditionalIntensityPayload seed;
-	seed.day = day;
-	seed.hazard = normalized;
-	CallBudget budget = impl_->call_budget();
-	return impl_->paged_into(product_layer(kArcGisOutlooks, descriptor->id), budget,
-							 std::move(seed), &ConditionalIntensityPayload::features,
-							 [day, hazard = std::string{normalized},
-							  projection = &budget.projection()](const Json& root) {
-								 return detail::conditional_intensity_from_tree(root, day, hazard,
-																				projection);
-							 });
+	return impl_->product(product_layer(kArcGisOutlooks, descriptor->id),
+						  ConditionalIntensityPayload{day, std::string{normalized}, {}});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -625,14 +568,8 @@ Result<Day48OutlookPayload> ArcGISClient::query_day4_8(std::int32_t day) const t
 		return std::unexpected(
 			Error::invalid_request("extended outlook day must be between 4 and 8"));
 	}
-	Day48OutlookPayload seed;
-	seed.day = day;
-	CallBudget budget = impl_->call_budget();
-	return impl_->paged_into(product_layer(kArcGisOutlooks, descriptor->id), budget,
-							 std::move(seed), &Day48OutlookPayload::features,
-							 [day, projection = &budget.projection()](const Json& root) {
-								 return detail::day4_8_from_tree(root, day, projection);
-							 });
+	return impl_->product(product_layer(kArcGisOutlooks, descriptor->id),
+						  Day48OutlookPayload{day, {}});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -652,15 +589,13 @@ Result<FireWeatherPayload> ArcGISClient::query_fire_weather(std::int32_t day) co
 		LayerQuery query = product_layer(kArcGisFireWeather, descriptor->id);
 		// These layers default to Web Mercator; ask for lon/lat.
 		query.out_spatial_reference = "4326";
-		Result<FireWeatherPayload> merged = impl_->paged_into(
-			query, budget, std::move(payload), &FireWeatherPayload::features,
-			[day, layer, projection = &budget.projection()](const Json& root) {
-				return detail::fire_weather_from_tree(root, day, layer, projection);
-			});
-		if (!merged) {
-			return merged;
+		Result<void> done = impl_->paged(query, budget, [&](std::string& body, const Json& root) {
+			release(body);
+			detail::append_page(payload, root, &budget.projection(), layer);
+		});
+		if (!done) {
+			return std::unexpected(std::move(done.error()));
 		}
-		payload = std::move(*merged);
 	}
 	return payload;
 } catch (const std::exception&) {
@@ -668,12 +603,7 @@ Result<FireWeatherPayload> ArcGISClient::query_fire_weather(std::int32_t day) co
 }
 
 Result<MesoscalePayload> ArcGISClient::query_active_md() const try {
-	CallBudget budget = impl_->call_budget();
-	return impl_->paged_into(product_layer(kArcGisMesoscale, 0), budget, MesoscalePayload{},
-							 &MesoscalePayload::discussions,
-							 [projection = &budget.projection()](const Json& root) {
-								 return detail::mesoscale_from_tree(root, projection);
-							 });
+	return impl_->product(product_layer(kArcGisMesoscale, 0), MesoscalePayload{});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -702,12 +632,9 @@ Result<std::vector<std::string>> ArcGISClient::query_layer(ArcGISService service
 	// The budget's byte limit bounds what `pages` retains.
 	CallBudget budget = impl_->call_budget();
 	std::vector<std::string> pages;
-	Result<void> done =
-		impl_->paged(LayerQuery{base, layer_id, params, {}}, budget,
-					 [&pages](std::string& body, const Json& /*root*/) -> Result<void> {
-						 pages.push_back(std::move(body));
-						 return {};
-					 });
+	Result<void> done = impl_->paged(
+		LayerQuery{base, layer_id, params, {}}, budget,
+		[&pages](std::string& body, const Json&) { pages.push_back(std::move(body)); });
 	if (!done) {
 		return std::unexpected(std::move(done.error()));
 	}

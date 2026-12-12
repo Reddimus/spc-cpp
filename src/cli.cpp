@@ -1,3 +1,4 @@
+#include "models/categories.hpp"
 #include "spc/api.hpp"
 
 #include <chrono>
@@ -13,15 +14,52 @@ namespace {
 
 constexpr std::string_view kHelp =
 	"Usage: spc-outlook LONGITUDE LATITUDE [--day 1|2|3 | --file PATH]\n"
+	"       spc-outlook --guide   (choose a source and enter coordinates step by step)\n"
 	"Fetch Day 1 from NOAA by default, or read a saved categorical GeoJSON file.\n"
-	"Example: spc-outlook -97.34 37.69 --file sample.geojson\n";
+	"Example: spc-outlook -97.34 37.69 --file sample.geojson\n"
+	"Exit: 0 success, 1 data error or expired download, 2 invalid input or cancellation.\n";
 
-bool coordinate(const char* text, double limit, double& value) {
+constexpr std::string_view kLatest = "Check the latest outlook at https://www.spc.noaa.gov/\n";
+
+bool valid_day(std::string_view text) {
+	return text == "1" || text == "2" || text == "3";
+}
+
+bool coordinate(const std::string& text, double limit, double& value) {
 	std::istringstream input{text};
 	return (input >> value) && input.eof() && value >= -limit && value <= limit;
 }
 
-spc::Result<spc::CategoricalMap> saved_map(const char* path) {
+bool ask(std::string_view prompt, std::string& answer) {
+	std::cerr << prompt;
+	return std::getline(std::cin, answer) && !answer.empty();
+}
+
+bool ask_coordinate(std::string_view prompt, double limit, double& value) {
+	std::string answer;
+	while (ask(prompt, answer)) {
+		if (coordinate(answer, limit, value)) {
+			return true;
+		}
+		std::cerr << "Enter a number from " << -limit << " to " << limit << ".\n";
+	}
+	return false;
+}
+
+bool guide(std::string& source, bool& saved, spc::LonLat& point) {
+	std::cerr << "Coordinates stay on this computer. Leave any answer blank to cancel.\n";
+	do {
+		if (!ask("Type file for offline use or 1, 2, 3 to download that day from NOAA: ", source)) {
+			return false;
+		}
+		saved = source == "file";
+	} while (!saved && !valid_day(source));
+	return (!saved || ask("GeoJSON path (e.g. sample.geojson): ", source)) &&
+		   ask_coordinate("Longitude (negative west, e.g. -97.34): ", 180, point.lon) &&
+		   ask_coordinate("Latitude (positive north, e.g. 37.69): ", 90, point.lat);
+}
+
+spc::Result<spc::CategoricalMap> saved_map(const std::string& path) {
 	std::ifstream input(path, std::ios::binary | std::ios::ate);
 	const std::streamoff size = input.tellg();
 	if (size < 0 || size > 64 * 1024 * 1024) {
@@ -46,9 +84,8 @@ std::string utc(std::chrono::sys_seconds time) {
 					   clock.minutes().count());
 }
 
-int failure(const spc::Error& error) {
+void failure(const spc::Error& error) {
 	std::cerr << spc::to_string(error.code) << ": " << error.message << '\n';
-	return 1;
 }
 
 } // namespace
@@ -59,22 +96,34 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	const std::string_view option = argc == 5 ? argv[3] : "";
-	const std::string_view argument = argc == 5 ? argv[4] : "1";
-	const bool saved = option == "--file";
+	const bool guided = argc == 2 && std::string_view{argv[1]} == "--guide";
+	std::string argument = argc == 5 ? argv[4] : "1";
+	bool saved = option == "--file";
 	spc::LonLat point;
-	if ((argc != 3 && argc != 5) || !coordinate(argv[1], 180, point.lon) ||
-		!coordinate(argv[2], 90, point.lat) ||
-		(argc == 5 && !saved &&
-		 (option != "--day" || argument.size() != 1 || argument < "1" || argument > "3"))) {
+	if (guided) {
+		if (!guide(argument, saved, point)) {
+			std::cerr << "Cancelled.\n";
+			return 2;
+		}
+	} else if ((argc != 3 && argc != 5) || !coordinate(argv[1], 180, point.lon) ||
+			   !coordinate(argv[2], 90, point.lat) ||
+			   (argc == 5 && !saved && (option != "--day" || !valid_day(argument)))) {
 		std::cerr << "Expected longitude [-180,180], latitude [-90,90] and a valid option.\n"
 				  << kHelp;
 		return 2;
 	}
 	const spc::Result<spc::CategoricalMap> map =
-		saved ? saved_map(argv[4])
+		saved ? saved_map(argument)
 			  : spc::ArcGISClient{}.query_categorical_map(argument.front() - '0');
 	if (!map) {
-		return failure(map.error());
+		failure(map.error());
+		if (saved) {
+			std::cerr << "Check the path and use a complete SPC categorical GeoJSON file.\n";
+		} else {
+			std::cerr << "No live result. Retry later or inspect a saved map with --file PATH.\n"
+					  << kLatest;
+		}
+		return 1;
 	}
 	std::cout << (saved ? "Saved GeoJSON" : std::format("NOAA Day {}", argument)) << ": ";
 	const spc::OutlookValidity status = map->validity_at(
@@ -97,13 +146,17 @@ int main(int argc, char** argv) {
 		std::cout << " (" << utc(*map->valid_from()) << " to " << utc(*map->valid_until()) << ')';
 	}
 	std::cout << '\n';
+	if (guided) {
+		std::cout << "Issued: " << (map->issued_at() ? utc(*map->issued_at()) : "unknown") << '\n';
+	}
 	if (!saved && status == spc::OutlookValidity::Expired) {
-		std::cerr << "Check the latest outlook at https://www.spc.noaa.gov/\n";
+		std::cerr << kLatest;
 		return 1;
 	}
 	const spc::Result<std::vector<std::string_view>> labels = map->labels_at(point);
 	if (!labels) {
-		return failure(labels.error());
+		failure(labels.error());
+		return 1;
 	}
 	std::cout << "Matches:";
 	if (labels->empty()) {
@@ -113,4 +166,13 @@ int main(int argc, char** argv) {
 		std::cout << ' ' << label;
 	}
 	std::cout << '\n';
+	if (guided) {
+		if (labels->empty()) {
+			std::cout << "No matching area. This is not an all-clear.\n";
+		} else {
+			const spc::detail::CategoryIterator band = spc::detail::find_label(labels->back());
+			std::cout << "Highest match: " << band->description << " (" << band->label << ")\n";
+		}
+		std::cout << "This outlook may have been replaced. It is not a warning.\n" << kLatest;
+	}
 }

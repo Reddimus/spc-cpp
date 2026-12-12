@@ -78,6 +78,13 @@ fi
 sample=$("$cli" -97.34 37.69 --file "$prefix/sample.geojson")
 grep -F '2026-05-18 12:00Z to 2026-05-19 12:00Z' <<<"$sample"
 grep -Fx 'Matches: ENH' <<<"$sample"
+guided=$(printf 'file\n%s\n181\n-97.34\n37.69\n' "$prefix/sample.geojson" | "$cli" --guide)
+grep -Fx 'Issued: 2026-05-17 06:00Z' <<<"$guided"
+grep -Fx 'Highest match: Enhanced risk (ENH)' <<<"$guided"
+grep -Fx 'Matches: ENH' <<<"$guided"
+status=0
+"$cli" --guide </dev/null 2>"$scratch_dir/error" || status=$?
+[[ $status == 2 ]] && grep -q 'Cancelled' "$scratch_dir/error" || exit 1
 status=0
 "$cli" 181 37 --file "$prefix/sample.geojson" 2>"$scratch_dir/error" || status=$?
 [[ $status == 2 ]] && grep -q 'Usage:' "$scratch_dir/error" || exit 1
