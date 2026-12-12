@@ -13,6 +13,7 @@ RECURSIVE              = YES
 USE_MDFILE_AS_MAINPAGE = README.md
 FILTER_PATTERNS        = "*README.md=python3 docs/readme_filter.py"
 IMAGE_PATH             = docs/assets
+HTML_EXTRA_FILES       = docs/assets/maps.mp4
 EXAMPLE_PATH           = examples
 # Show `#include <spc/...>` paths as users write them.
 STRIP_FROM_PATH        = include

@@ -10,6 +10,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Install the prebuilt macOS command and C++ SDK with Homebrew from this repository.
 
+### Documentation
+
+- Pause or scrub the four-map tour, or read the captioned maps individually.
+
 ## [0.4.20] - 2026-12-11
 
 ### Added
