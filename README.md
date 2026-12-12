@@ -46,7 +46,7 @@ For a live outlook, choose `1`, `2` or `3` in the guide or replace `--file` and 
 
 **If a download fails or the outlook has expired**, type `retry` in the guide to try the same day again, or `file` to inspect a saved map at the same location. Choosing `file` at this prompt still exits `1` because a saved map cannot confirm current conditions. The guide shows the issue time and age when available. If a file fails to open or parse, enter a corrected path. Use `--help` for exit codes.
 
-**Want Days 4–8 without compiling?** The [preview downloads](#starter-zip) include a separate `spc-static-feed` command and a saved Day 4 map.
+**Want Days 4–8 without compiling or signing in?** The [prebuilt previews](#starter-zip) include `spc-static-feed` and a saved Day 4 map.
 
 ## Quick start
 
@@ -145,20 +145,26 @@ Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Appl
 
 ### Starter ZIP
 
-Choose a project, check its [SHA-256](https://reddimus.github.io/spc-cpp/starters.sha256), then extract it and enter its folder. Both source ZIPs use CMake 3.28+ without Git or [vcpkg](#vcpkg).
+Both source ZIPs use CMake 3.28+ without Git or [vcpkg](#vcpkg). After verification, extract your project and enter its folder.
 
 - [Stable starter](https://reddimus.github.io/spc-cpp/spc-starter.zip) (`spc-starter`): build the Day 1 quick start with the pinned release.
 - [Source preview](https://reddimus.github.io/spc-cpp/spc-preview.zip) (`spc-preview`): try Day 4–8 maps with the bundled `main` snapshot, not a signed release. Keep `spc-<commit>.tar` beside `spc.cmake`.
 
-**Prebuilt preview:** Sign in to GitHub, open a [successful CI push to main](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download the `spc-cpp-…-preview` artifact for your platform (30 days). It includes the SDK and commands, not a release. After verification, extract it, enter its folder, and run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell).
+**Prebuilt preview:** Run the commands without a compiler. These downloads include the SDK from the deployed `main` build, not a release.
 
-**Verify provenance** before running: use the archive name and the full commit ID from the run. For either source ZIP use the matching [Docs push](https://github.com/Reddimus/spc-cpp/actions/workflows/docs.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and replace `ci.yml` with `docs.yml`.
+| Platform | Download |
+| --- | --- |
+| Windows | [x64](https://reddimus.github.io/spc-cpp/spc-preview-Windows-x86_64.zip) · [ARM64](https://reddimus.github.io/spc-cpp/spc-preview-Windows-aarch64.zip) |
+| macOS 13.4+ | [Intel and Apple silicon](https://reddimus.github.io/spc-cpp/spc-preview-macos-universal.tar.gz) |
+| Ubuntu 24.04 with `libcurl4t64` and `ca-certificates` | [x86-64](https://reddimus.github.io/spc-cpp/spc-preview-Linux-x86_64.tar.gz) · [ARM64](https://reddimus.github.io/spc-cpp/spc-preview-Linux-aarch64.tar.gz) |
+
+**Verify any of these seven downloads** before running. Check the [filename and SHA-256](https://reddimus.github.io/spc-cpp/downloads.sha256), save [spc-provenance.jsonl](https://reddimus.github.io/spc-cpp/spc-provenance.jsonl) and use GitHub CLI without signing in. Replace `FILENAME` with your download and `COMMIT` with the [deployed commit](https://reddimus.github.io/spc-cpp/preview-commit.txt) you expect from [CI](https://github.com/Reddimus/spc-cpp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess).
 
 ```bash
-gh attestation verify FILENAME -R Reddimus/spc-cpp --source-ref refs/heads/main --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/ci.yml
+gh attestation verify FILENAME -R Reddimus/spc-cpp --bundle spc-provenance.jsonl --source-ref refs/heads/main --source-digest COMMIT --signer-workflow Reddimus/spc-cpp/.github/workflows/ci.yml
 ```
 
-Both previews check Wichita on Days 1–8 with no arguments. The live maps can come from different issues. Pass one argument to `spc-static-feed` or the source preview's `myapp`:
+Extract the prebuilt preview, enter its folder and run `bin/spc-static-feed day4.geojson` (`./bin/spc-static-feed.exe day4.geojson` in PowerShell). Without arguments, `spc-static-feed` and the source preview's `myapp` check Wichita on Days 1–8. The live maps can come from different issues.
 
 | Argument | What you'll see |
 | --- | --- |

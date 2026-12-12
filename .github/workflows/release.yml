@@ -71,16 +71,18 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Extract the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
         # Write to a file: echoing the notes through the shell would run their
         # `code` spans as command substitutions. index() matches the heading
         # literally; a regex would read the version's "." and "+" as operators.
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > CHANGELOG.md
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '
             index($0, "## [" v "]") == 1 { capture = 1; next }
@@ -99,19 +101,30 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: Check the five release archives
+        run: |
+          cd dist
+          base="spc-cpp-${GITHUB_REF_NAME#v}"
+          files=(*)
+          test "${#files[@]}" -eq 5
+          sha256sum "$base"-Linux-{x86_64,aarch64}.tar.gz "$base-macos-universal.tar.gz" \
+            "$base"-Windows-{x86_64,aarch64}.zip > SHA256SUMS
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           prerelease=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             prerelease+=(--prerelease)
           fi
           cd dist
-          base="spc-cpp-${GITHUB_REF_NAME#v}"
-          packages=("$base"-Linux-{x86_64,aarch64}.tar.gz "$base-macos-universal.tar.gz"
-                    "$base"-Windows-{x86_64,aarch64}.zip)
-          sha256sum "${packages[@]}" > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+          sha256sum -c SHA256SUMS
+          cp "$BUNDLE" provenance.jsonl
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "${prerelease[@]}" \
-            "${packages[@]}" SHA256SUMS
+            spc-cpp-* SHA256SUMS provenance.jsonl

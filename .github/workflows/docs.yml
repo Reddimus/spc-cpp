@@ -1,13 +1,9 @@
 name: Docs
 
 on:
-  push:
-    branches: [main]
   pull_request:
-  # After a release, so the site gains the new tag. This runs on main, the
-  # only ref allowed to deploy to the github-pages environment.
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- tag pushes only; builds main and tags, reads nothing from the run
-    workflows: [Release]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- successful same-repo pushes only; verifies CI downloads without running them
+    workflows: [CI, Release]
     types: [completed]
   workflow_dispatch:
 
@@ -20,17 +16,31 @@ permissions:
 # A new push to a pull request cancels its older run; runs on main always finish,
 # so deploys happen in order.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'workflow_run' &&
+    (github.event.workflow_run.event != 'push' || github.event.workflow_run.conclusion != 'success') &&
+    github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.id == github.event.repository.id &&
+       (github.event.workflow_run.path == '.github/workflows/release.yml' ||
+        (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+         github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha)))
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       starter: ${{ steps.starter.outputs.starter }}
       preview: ${{ steps.starter.outputs.preview }}
+      x86_64: ${{ steps.downloads.outputs.x86_64 }}
+      aarch64: ${{ steps.downloads.outputs.aarch64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +82,41 @@ jobs:
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.g${GITHUB_SHA}$ ]]
           sample=$(./build-system/myapp day4.geojson)
           grep -Fx 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa' <<<"$sample"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.ref == 'refs/heads/main' && github.event.workflow_run.path == '.github/workflows/ci.yml'
+        with:
+          name: preview-downloads
+          path: ${{ runner.temp }}/previews
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - name: Verify the exact seven public downloads against the main build
+        id: downloads
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          FROM_CI: ${{ github.event.workflow_run.path == '.github/workflows/ci.yml' }}
+        run: |
+          cd build-docs/html
+          native=(spc-preview-Linux-{x86_64,aarch64}.tar.gz spc-preview-macos-universal.tar.gz
+                  spc-preview-Windows-{x86_64,aarch64}.zip)
+          for file in "${native[@]}" spc-provenance.jsonl; do
+            if [[ $FROM_CI == true ]]; then
+              cp "$RUNNER_TEMP/previews/$file" .
+            else
+              curl -fsS --retry 3 --retry-all-errors --max-time 30 -o "$file" \
+                "https://reddimus.github.io/spc-cpp/$file?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            fi
+          done
+          sha256sum "${native[@]}" spc-{starter,preview}.zip | sort > downloads.sha256
+          gh attestation verify spc-preview.zip -R "$GITHUB_REPOSITORY" --bundle spc-provenance.jsonl \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --format json \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" |
+            jq -er '.[].verificationResult.statement.subject[] | "\(.digest.sha256)  \(.name)"' |
+            sort | diff -u downloads.sha256 -
+          echo "$GITHUB_SHA" > preview-commit.txt
+          for cpu in x86_64 aarch64; do
+            echo "$cpu=$(sha256sum "spc-preview-Windows-$cpu.zip" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
       # Each release is rebuilt from its tag. Tags from before docs/Doxyfile
       # existed are skipped.
       - name: Add each release
@@ -89,32 +134,9 @@ jobs:
         with:
           path: ${{ github.event_name == 'pull_request' && 'build-docs/html' || 'build-docs/site' }}
 
-  attest-starters:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - env:
-          STARTER: ${{ needs.build.outputs.starter }}
-          PREVIEW: ${{ needs.build.outputs.preview }}
-        run: |
-          [[ $STARTER =~ ^[0-9a-f]{64}$ && $PREVIEW =~ ^[0-9a-f]{64}$ ]]
-          printf '%s  spc-starter.zip\n%s  spc-preview.zip\n' "$STARTER" "$PREVIEW" > starters.sha256
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-checksums: starters.sha256
-
   deploy:
-    if: >-
-      !cancelled() && needs.build.result == 'success' &&
-      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-      (github.event_name != 'push' || needs.attest-starters.result == 'success')
-    needs: [build, attest-starters]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -154,6 +176,7 @@ jobs:
           SITE: ${{ needs.deploy.outputs.site }}
           PACKAGE: spc-${{ matrix.package }}
           STARTER_SHA256: ${{ needs.build.outputs[matrix.package] }}
+          NATIVE_SHA256: ${{ matrix.os == 'windows-11-arm' && needs.build.outputs.aarch64 || needs.build.outputs.x86_64 }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $zip = "$env:PACKAGE.zip"
@@ -199,6 +222,15 @@ jobs:
           }
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
               if ($env:PACKAGE -eq 'spc-preview') {
+                  $cpu = if ($platform -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+                  $url = "$($env:SITE.TrimEnd('/'))/spc-preview-Windows-$cpu.zip?run=$env:GITHUB_RUN_ID"
+                  Invoke-WebRequest $url -OutFile native.zip -TimeoutSec 30
+                  if ((Get-FileHash native.zip).Hash -ne $env:NATIVE_SHA256) { throw 'Native ZIP mismatch' }
+                  Expand-Archive native.zip native
+                  $root = "native/spc-cpp-$version-Windows-$cpu"
+                  $feed = "$root/bin/spc-static-feed.exe"
+                  if ([string](& $feed "$root/day4.geojson") -cne $sample) { throw 'Native sample mismatch' }
+                  & $feed
                   $change = .\build-windows\Release\myapp.exe --compare
                   $change
                   if ($change.Count -ne 3 -or $change[1] -notlike '*15% contour over Wichita' -or

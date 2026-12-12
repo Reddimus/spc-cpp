@@ -48,14 +48,12 @@ if [[ $(uname -s) == Darwin && -n ${SPC_PACKAGE_DIR:-} ]]; then
 fi
 cmake -S "$source_dir" -B "$scratch_dir/sdk" -DCMAKE_BUILD_TYPE=Release "$@" \
   -DCMAKE_INSTALL_PREFIX="$scratch_dir/prefix" -DSPC_BUILD_TESTS=OFF \
-  -DSPC_PREVIEW_SHA="$preview" -DSPC_BUILD_EXAMPLES:BOOL="${preview:+ON}" \
+  -DSPC_PREVIEW_SHA="$preview" -DSPC_BUILD_EXAMPLES=ON \
   -DSPC_BUILD_CLI=ON -DSPC_WARNINGS_AS_ERRORS=ON
-cmake --build "$scratch_dir/sdk" --parallel --target spc-outlook ${preview:+example_static_feed}
+cmake --build "$scratch_dir/sdk" --parallel --target spc-outlook example_static_feed
 cmake --install "$scratch_dir/sdk"
-if [[ -n $preview ]]; then
-  cp "$scratch_dir/sdk/examples/example_static_feed" "$scratch_dir/prefix/bin/spc-static-feed"
-  cp "$source_dir/tests/fixtures/day4prob.nolyr.geojson" "$scratch_dir/prefix/day4.geojson"
-fi
+cp "$scratch_dir/sdk/examples/example_static_feed" "$scratch_dir/prefix/bin/spc-static-feed"
+cp "$source_dir/tests/fixtures/day4prob.nolyr.geojson" "$scratch_dir/prefix/day4.geojson"
 
 if [ -e "$scratch_dir/prefix/include/glaze" ]; then
   echo "the install must not ship Glaze headers" >&2
@@ -88,11 +86,11 @@ if [[ $platform == macos-universal ]]; then
     done
   done
 fi
-if [[ -n $preview ]]; then
-  feed="$prefix/bin/spc-static-feed"
-  "$feed" --version | grep -Fx "$build_version"
-  "$feed" "$prefix/day4.geojson" | grep -Fx 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa'
-fi
+feed="$prefix/bin/spc-static-feed"
+feed_version=$("$feed" --version)
+[[ $feed_version == "$build_version" ]]
+day4=$("$feed" "$prefix/day4.geojson")
+[[ $day4 == 'Saved Day 4 (issued 2026-05-16 08:58:00 UTC): 15% contour over Tulsa' ]]
 sample=$("$cli" -97.34 37.69 --file "$prefix/sample.geojson")
 grep -F '2026-05-18 12:00Z to 2026-05-19 12:00Z' <<<"$sample"
 grep -Fx 'Matches: ENH' <<<"$sample"
