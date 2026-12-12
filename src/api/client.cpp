@@ -32,7 +32,6 @@ using detail::current_failure;
 using detail::Json;
 
 constexpr std::string_view kStaticOutlookBase = "https://www.spc.noaa.gov/products/outlook/";
-constexpr std::string_view kStaticDay48Base = "https://www.spc.noaa.gov/products/exper/day4-8/";
 constexpr std::string_view kArcGisOutlooks =
 	"https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer";
 constexpr std::string_view kArcGisFireWeather = "https://mapservices.weather.noaa.gov/vector/rest/"
@@ -387,8 +386,11 @@ Result<Day48OutlookPayload> StaticFeedClient::day4_8(std::int32_t day) const try
 			Error::invalid_request("extended outlook day must be between 4 and 8"));
 	}
 	return built_from(
-		impl_->fetch(std::format("{}day{}prob.nolyr.geojson", kStaticDay48Base, day)),
-		[day](const Json& root) { return detail::from_tree(root, Day48OutlookPayload{day, {}}); });
+		impl_->fetch(std::format("{}day{}otlk_prob.nolyr.geojson", kStaticOutlookBase, day)),
+		[day](const Json& root) {
+			using namespace std::chrono;
+			return detail::current_day4_8(root, day, floor<seconds>(system_clock::now()));
+		});
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }

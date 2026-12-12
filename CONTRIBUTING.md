@@ -79,7 +79,7 @@ docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -c '
 - **No exceptions across client boundaries:** Public client methods return `spc::Result<T>` and never throw on network or parse errors.
 - **Stable parser behavior:** Keep key-case fallbacks (`LABEL`/`label`/`dn`), numeric-string parsing and product-specific label mappers. The payloads in `tests/golden/` keep outer rings only. `CategoricalMap` separately retains GeoJSON holes.
 - **Offline unit tests:** Test clients through `HttpTransport` or the loopback servers in [`tests/support/`](tests/support/); unit tests never hit the network.
-- **ArcGIS layer contract:** If NOAA renumbers layers, update `kLayers` in [`src/api/client.cpp`](src/api/client.cpp) and [`tests/fixtures/arcgis_layers_2026-09-03.json`](tests/fixtures/arcgis_layers_2026-09-03.json) together (a routing test fails until they agree), then run `python3 tools/verify_arcgis_metadata.py` against the live services. The [Live feeds](.github/workflows/live.yml) workflow runs that check and the examples every day.
+- **Live feeds:** If NOAA renumbers ArcGIS layers, update `kLayers` in [`src/api/client.cpp`](src/api/client.cpp) and [`tests/fixtures/arcgis_layers_2026-09-03.json`](tests/fixtures/arcgis_layers_2026-09-03.json) together, then run `python3 tools/verify_arcgis_metadata.py`. The [daily workflow](.github/workflows/live.yml) also runs the examples and checks that Day 4-8 files are less than 24 hours old, even when SPC draws no areas.
 
 ## Writing PRs, docs, and comments
 

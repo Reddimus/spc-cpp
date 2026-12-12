@@ -133,7 +133,7 @@ flowchart LR
 | Storm reports between two times | `ArchiveClient::storm_reports(start, end, office)` |
 
 - For [NOAA ArcGIS](https://mapservices.weather.noaa.gov/vector/rest/services/), `hazard` is `"tornado"`, `"hail"`, or `"wind"` on days 1-2, and `"severe"` on day 3.
-- `StaticFeedClient::day_categorical`, `day_probabilistic`, and `day4_8` fetch outlooks from [SPC's GeoJSON files](https://www.spc.noaa.gov/gis/) as a fallback. Day 4-8 files can lag a day behind ArcGIS, so check `issued_at` there.
+- `StaticFeedClient` fetches [SPC GeoJSON](https://www.spc.noaa.gov/gis/) as a fallback. **On v0.4.24 and earlier, use `ArcGISClient::query_day4_8`**: the old static URLs can return expired outlooks with HTTP 200. The updated `day4_8` checks the forecast period and requires an issue less than 24 hours old, even when SPC draws no areas. That does not guarantee the latest issuance.
 - `ArchiveClient` limits requests to the [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/api/) to a burst of 2, then 1 per second. Share one instance across your app. See [`include/spc/api.hpp`](include/spc/api.hpp) for full signatures.
 
 ## Install and build
@@ -243,7 +243,7 @@ flowchart LR
 | `InvalidRequest` | Invalid arguments, non-HTTP(S) URL, blocked HTTPS-to-HTTP redirect, HTTP 400, ArcGIS error, or payload > 64 MiB. |
 | `NotFound` | Retired URL or ArcGIS service path. |
 | `FeedUnavailable` | `StaticFeedClient` only: SPC has not issued this product yet (normal outside active windows). |
-| `ParseError` | Malformed JSON, unconvertible Esri geometry, or allocation failure. |
+| `ParseError` | Invalid JSON or geometry, stale or incomplete static Day 4-8 outlook, or allocation failure. |
 | `Unknown` | Any other HTTP status (in `Error::http_status`), such as 422 on a bad `ArchiveClient` timestamp. |
 
 ArcGIS errors returned inside HTTP 200 JSON bodies are handled automatically (429 and 5xx are retried per page).

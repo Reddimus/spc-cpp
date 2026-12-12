@@ -1,12 +1,12 @@
 /// @file test_golden.cpp
 /// @brief Each public parser's output on every fixture it reads, compared
-/// byte for byte with tests/golden/<fixture>.txt, so a refactor cannot change
-/// parsed output unnoticed. The client that serves each fixture must return
-/// that same output for the same body.
+/// byte for byte with tests/golden/<fixture>.txt. For static Day 4-8, replay
+/// the live reader at the time of the capture, before the file went stale.
 ///
 /// After an intended change, rerun with SPC_UPDATE_GOLDEN=1 to rewrite the
 /// files, then review the diff.
 
+#include "models/from_tree.hpp"
 #include "spc/api.hpp"
 #include "spc/models/convective.hpp"
 #include "spc/models/fire_weather.hpp"
@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -164,7 +165,12 @@ std::optional<std::string> fetched(const GoldenCase& c, const std::string& body)
 		case Product::ConditionalIntensity:
 			return text_of(arcgis.query_conditional_intensity(c.day, c.hazard));
 		case Product::Day48:
-			return text_of(from_feed ? feeds.day4_8(c.day) : arcgis.query_day4_8(c.day));
+			if (from_feed) {
+				using namespace std::chrono;
+				return to_text(detail::current_day4_8(detail::parse_root_or_throw(body), c.day,
+													  sys_days{May / 16 / 2026} + 9h));
+			}
+			return text_of(arcgis.query_day4_8(c.day));
 		case Product::FireWeather:
 			return std::nullopt;
 		case Product::Mesoscale:
