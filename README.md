@@ -9,9 +9,21 @@ A C++23 library for reading NOAA Storm Prediction Center (SPC) outlooks, watches
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
-**Why two matches?** Wichita falls inside the outer edges of both the slight (`SLGT`) and enhanced (`ENH`) risk areas. `point_in_feature` checks outer rings only. It ignores holes, so a match can include an excluded area. Points exactly on an edge can go either way.
+**Why only enhanced risk?** Wichita falls inside the orange enhanced (`ENH`) area, in a hole in the yellow slight (`SLGT`) area. `CategoricalMap` excludes the hole. The older `point_in_feature` checks outer rings only and reports both. Points exactly on an edge can go either way.
 
 [Install](#install-and-build) · [API reference (main)](https://reddimus.github.io/spc-cpp/) · [v0.4.19 reference](https://reddimus.github.io/spc-cpp/v0.4.19/) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+
+## Try the map without writing C++
+
+On `main` (not in v0.4.19), build the optional command with `-DSPC_BUILD_CLI=ON`. From the repository root:
+
+```bash
+cmake -S . -B build -DSPC_BUILD_CLI=ON -DSPC_BUILD_TESTS=OFF
+cmake --build build --target spc-outlook --parallel
+./build/spc-outlook -97.34 37.69 --file tests/fixtures/arcgis_day2_categorical.geojson
+```
+
+The saved map prints its UTC period and `Matches: ENH`. Omit `--file` and its path for Day 1, or use `--day 2` or `--day 3`. Coordinates are **longitude, latitude** and stay on your machine. An expired download fails; an expired file remains usable for history. `Matches: none` means no matching band, not an all-clear.
 
 ## Quick start
 
@@ -65,6 +77,7 @@ flowchart LR
 | Product | Call |
 | --- | --- |
 | Categorical outlook, days 1-3 | `ArcGISClient::query_categorical(day)` |
+| Categorical point lookups, days 1-3 (main) | `ArcGISClient::query_categorical_map(day)` |
 | Probabilistic outlook, days 1-3 | `ArcGISClient::query_probabilistic(day, hazard)` |
 | Conditional intensity, days 1-3 | `ArcGISClient::query_conditional_intensity(day, hazard)` |
 | Severe outlook, days 4-8 | `ArcGISClient::query_day4_8(day)` |
@@ -129,6 +142,8 @@ Configure your consumer with `-DCMAKE_PREFIX_PATH=/your/prefix`. Pre-1.0 minor r
 - **Installed downstream libraries:** Set `set(SPC_INSTALL ON)` before `FetchContent_MakeAvailable(spc_cpp)` so `install(EXPORT)` includes `spc-cpp` targets.
 
 ## Errors and offline parsing
+
+For repeated point lookups on `main`, use `query_categorical_map`, `StaticFeedClient::day_categorical_map` or `spc::parse_categorical_map(body)` on complete SPC GeoJSON. All three return `Result<CategoricalMap>`. Check `map->validity_at(time)` for an upcoming, in-effect, expired or unknown UTC period. This does not check for a newer issuance. `map->labels_at({lon, lat})` returns a result with distinct labels in increasing order (`TSTM` before `MRGL`); the last is highest if any match. Invalid coordinates fail rather than returning an empty list.
 
 Client calls return `spc::Result<T>` (`std::expected<T, spc::Error>`) and never throw on network or data errors.
 

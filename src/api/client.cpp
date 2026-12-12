@@ -30,6 +30,7 @@ namespace spc {
 namespace {
 
 using detail::CallBudget;
+using detail::current_failure;
 using detail::Json;
 
 constexpr std::string_view kStaticOutlookBase = "https://www.spc.noaa.gov/products/outlook/";
@@ -191,23 +192,6 @@ Result<std::string> body_or_error(Result<HttpResponse> response, Feed404 semanti
 	return std::unexpected(Error::from_response(response->status_code, response->body, semantics));
 }
 
-/// The Error for the std::exception being handled; call it only inside a
-/// catch block for one. ParseError, as for a parser's std::runtime_error: the
-/// response could not be turned into a result. Other exceptions propagate:
-/// catching everything would also swallow a thread cancellation.
-Error current_failure() noexcept {
-	try {
-		try {
-			throw;
-		} catch (const std::exception& e) {
-			return Error::parse(e.what());
-		}
-	} catch (const std::exception&) {
-		// No memory for the message either; an empty string needs none.
-		return {ErrorCode::ParseError, {}, 0, {}};
-	}
-}
-
 /// Run `parse` and turn the std::exception it throws into a ParseError.
 template <typename Parse>
 Result<std::invoke_result_t<const Parse&>> parsed(const Parse& parse) {
@@ -249,11 +233,6 @@ struct ArcGISEnvelope {
 	bool exceeded_transfer_limit{false};
 };
 
-bool envelope_flag(const Json& root, const char* key) {
-	const Json* flag = detail::lookup(root, key);
-	return flag != nullptr && flag->is_boolean() && flag->get<bool>();
-}
-
 /// `body` is the text `root` was parsed from, for an ArcGIS error's message.
 Result<ArcGISEnvelope> inspect_arcgis_envelope(const Json& root, const std::string& body) {
 	const Json* error = detail::lookup(root, "error");
@@ -266,14 +245,7 @@ Result<ArcGISEnvelope> inspect_arcgis_envelope(const Json& root, const std::stri
 		return std::unexpected(Error::from_arcgis(code, body));
 	}
 	ArcGISEnvelope envelope;
-	// f=json puts the flag at the root; f=geojson puts it at the root and
-	// under `properties`.
-	envelope.exceeded_transfer_limit = envelope_flag(root, "exceededTransferLimit");
-	if (!envelope.exceeded_transfer_limit) {
-		const Json* properties = detail::lookup(root, "properties");
-		envelope.exceeded_transfer_limit =
-			properties != nullptr && envelope_flag(*properties, "exceededTransferLimit");
-	}
+	envelope.exceeded_transfer_limit = detail::truncated_page(root);
 	const Json* features = detail::lookup(root, "features");
 	if (features != nullptr && features->is_array()) {
 		envelope.feature_count = static_cast<std::int32_t>(features->get_array().size());
@@ -384,6 +356,21 @@ Result<CategoricalOutlookPayload> StaticFeedClient::day_categorical(std::int32_t
 	return built_from(
 		impl_->fetch(std::format("{}day{}otlk_cat.nolyr.geojson", kStaticOutlookBase, day)),
 		[day](const Json& root) { return detail::categorical_from_tree(root, day); });
+} catch (const std::exception&) {
+	return std::unexpected(current_failure());
+}
+
+Result<CategoricalMap> StaticFeedClient::day_categorical_map(std::int32_t day) const try {
+	if (day < 1 || day > 3) {
+		return std::unexpected(
+			Error::invalid_request("categorical outlook day must be 1, 2, or 3"));
+	}
+	Result<std::string> body =
+		impl_->fetch(std::format("{}day{}otlk_cat.nolyr.geojson", kStaticOutlookBase, day));
+	if (!body) {
+		return std::unexpected(std::move(body.error()));
+	}
+	return parse_categorical_map(*body);
 } catch (const std::exception&) {
 	return std::unexpected(current_failure());
 }
@@ -543,6 +530,29 @@ ArcGISClient::ArcGISClient(std::shared_ptr<HttpTransport> transport)
 ArcGISClient::~ArcGISClient() = default;
 ArcGISClient::ArcGISClient(ArcGISClient&&) noexcept = default;
 ArcGISClient& ArcGISClient::operator=(ArcGISClient&&) noexcept = default;
+
+Result<CategoricalMap> ArcGISClient::query_categorical_map(std::int32_t day) const try {
+	const LayerDescriptor* descriptor = find_layer(LayerProduct::Categorical, day, "");
+	if (descriptor == nullptr) {
+		return std::unexpected(
+			Error::invalid_request("categorical outlook day must be 1, 2, or 3"));
+	}
+	CallBudget budget = impl_->call_budget();
+	CategoricalMap map;
+	Result<void> done =
+		impl_->paged(product_layer(kArcGisOutlooks, descriptor->id, "geojson"), budget,
+					 [&map](std::string& body, const Json& root) -> Result<void> {
+						 release(body);
+						 detail::MapReader::append(map, root);
+						 return {};
+					 });
+	if (!done) {
+		return std::unexpected(std::move(done.error()));
+	}
+	return map;
+} catch (const std::exception&) {
+	return std::unexpected(current_failure());
+}
 
 Result<CategoricalOutlookPayload> ArcGISClient::query_categorical(std::int32_t day) const try {
 	const LayerDescriptor* descriptor = find_layer(LayerProduct::Categorical, day, "");

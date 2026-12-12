@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `CategoricalMap` reads Day 1–3 GeoJSON from ArcGIS, static feeds or a saved
+  file. It excludes holes, orders matches from `TSTM` to `HIGH` and checks UTC
+  validity. Existing parsers and `point_in_feature` still use outer rings only.
+- `spc-outlook` checks a point without writing C++. Build with `-DSPC_BUILD_CLI=ON`.
+  Release archives for Ubuntu 24.04 x86-64 and macOS 13.4+ (universal) include
+  the command, a saved outlook and the CMake SDK. From the extracted directory,
+  run `bin/spc-outlook -97.34 37.69 --file sample.geojson` to try it offline.
+
 ### Documentation
 
 - The API reference opens on the README, diagrams included, and shows the six

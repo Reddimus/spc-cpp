@@ -18,8 +18,13 @@ fi
 
 version=$(sed -nE 's/^#define SPC_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)$/\2/p' \
   "$source_dir/include/spc/version.hpp" | paste -sd . -)
-if ! grep -qx "    GIT_TAG v$version" "$readme"; then
-  echo "README.md's FetchContent snippet must pin GIT_TAG v$version" >&2
+tag=${SPC_PACKAGE_TAG:-v$version}
+if [[ ${tag%%-*} != "v$version" || ! $tag =~ ^v[0-9.]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+  echo "Package tag must match v$version, optionally with a prerelease suffix" >&2
+  exit 1
+fi
+if ! grep -Fqx "    GIT_TAG v$version" "$readme" && ! grep -Fqx "    GIT_TAG $tag" "$readme"; then
+  echo "README.md's FetchContent snippet must pin GIT_TAG $tag" >&2
   exit 1
 fi
 
@@ -32,8 +37,15 @@ if ! grep -q 'int main' "$quick_start"; then
   exit 1
 fi
 
-cmake -S "$source_dir" -B "$scratch_dir/sdk" -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$scratch_dir/prefix" -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF
+platform="$(uname -s)-$(uname -m)"
+set --
+if [[ $(uname -s) == Darwin && -n ${SPC_PACKAGE_DIR:-} ]]; then
+  platform=macos-universal
+  set -- '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.4
+fi
+cmake -S "$source_dir" -B "$scratch_dir/sdk" -DCMAKE_BUILD_TYPE=Release "$@" \
+  -DCMAKE_INSTALL_PREFIX="$scratch_dir/prefix" -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF \
+  -DSPC_BUILD_CLI=ON -DSPC_WARNINGS_AS_ERRORS=ON
 cmake --build "$scratch_dir/sdk" --parallel
 cmake --install "$scratch_dir/sdk"
 
@@ -42,8 +54,42 @@ if [ -e "$scratch_dir/prefix/include/glaze" ]; then
   exit 1
 fi
 
-cmake -S "$source_dir/tests/consumer/installed" -B "$scratch_dir/installed" \
-  -DCMAKE_PREFIX_PATH="$scratch_dir/prefix" -DSPC_EXPECTED_VERSION="$documented_version"
+name="spc-cpp-${tag#v}-$platform"
+archive="$scratch_dir/$name.tar.gz"
+mv "$scratch_dir/sdk" "$scratch_dir/built"
+mv "$scratch_dir/prefix" "$scratch_dir/$name"
+cp "$source_dir/tests/fixtures/arcgis_day2_categorical.geojson" "$scratch_dir/$name/sample.geojson"
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$scratch_dir" "$name"
+mkdir "$scratch_dir/unpacked"
+tar -xzf "$archive" -C "$scratch_dir/unpacked"
+prefix="$scratch_dir/unpacked/$name"
+cli="$prefix/bin/spc-outlook"
+for license in LICENSE glaze-LICENSE; do
+  test -s "$prefix/share/licenses/spc-cpp/$license"
+done
+if [[ $platform == macos-universal ]]; then
+  for arch in arm64 x86_64; do
+    for binary in "$cli" "$prefix"/lib/libspc_*.a; do
+      lipo "$binary" -verify_arch "$arch"
+      otool -arch "$arch" -l "$binary" | awk '$1 == "minos" { seen=1; if ($2 != "13.4") bad=1 } END { exit !seen || bad }'
+    done
+    libs=$(otool -arch "$arch" -L "$cli")
+    grep -q '/usr/lib/libcurl.4.dylib ' <<<"$libs"
+    awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { exit 1 }' <<<"$libs"
+  done
+fi
+sample=$("$cli" -97.34 37.69 --file "$prefix/sample.geojson")
+grep -F '2026-05-18 12:00Z to 2026-05-19 12:00Z' <<<"$sample"
+grep -Fx 'Matches: ENH' <<<"$sample"
+status=0
+"$cli" 181 37 --file "$prefix/sample.geojson" 2>"$scratch_dir/error" || status=$?
+[[ $status == 2 ]] && grep -q 'Usage:' "$scratch_dir/error" || exit 1
+status=0
+"$cli" 0 0 --file "$readme" 2>"$scratch_dir/error" || status=$?
+[[ $status == 1 ]] && grep -q '^ParseError:' "$scratch_dir/error" || exit 1
+
+cmake -S "$source_dir/tests/consumer/installed" -B "$scratch_dir/installed" "$@" \
+  -DCMAKE_PREFIX_PATH="$prefix" -DSPC_EXPECTED_VERSION="$documented_version"
 cmake --build "$scratch_dir/installed" --parallel
 "$scratch_dir/installed/spc_installed_consumer"
 
@@ -51,5 +97,10 @@ cmake -S "$source_dir/tests/consumer/fetchcontent" -B "$scratch_dir/fetchcontent
   -DSPC_SOURCE_DIR="$source_dir" -DSPC_QUICK_START="$quick_start"
 cmake --build "$scratch_dir/fetchcontent" --parallel
 "$scratch_dir/fetchcontent/spc_fetchcontent_consumer"
+
+if [[ -n ${SPC_PACKAGE_DIR:-} ]]; then
+  mkdir -p "$SPC_PACKAGE_DIR"
+  cp "$archive" "$SPC_PACKAGE_DIR/"
+fi
 
 echo "consumer checks passed (v$version, find_package(spc $documented_version))"

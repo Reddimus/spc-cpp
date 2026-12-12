@@ -151,6 +151,8 @@ jobs:
       - name: Run each benchmark once
         run: build/benchmarks/spc_benchmarks --benchmark_dry_run=true
       - name: Check installed and FetchContent consumers
+        env:
+          SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
         run: ./tools/test_consumers.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -238,7 +240,7 @@ jobs:
           & "$env:VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.bat" -disableMetrics
           cmake -S . -B build `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows -DSPC_WARNINGS_AS_ERRORS=ON
+            -DVCPKG_TARGET_TRIPLET=x64-windows -DSPC_WARNINGS_AS_ERRORS=ON -DSPC_BUILD_CLI=ON
       - name: Build
         run: cmake --build build --config Release --parallel 4
       - name: Test
@@ -336,3 +338,5 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential libcurl4-openssl-dev
       - run: ./tools/test_consumers.sh
+        env:
+          SPC_PACKAGE_DIR: ${{ runner.temp }}/packages

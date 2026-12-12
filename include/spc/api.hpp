@@ -50,6 +50,9 @@ public:
 	/// Categorical outlook for day 1, 2, or 3.
 	[[nodiscard]] Result<CategoricalOutlookPayload> day_categorical(std::int32_t day) const;
 
+	/// Hole-aware categorical map for day 1, 2, or 3. See `parse_categorical_map`.
+	[[nodiscard]] Result<CategoricalMap> day_categorical_map(std::int32_t day) const;
+
 	/// Probabilistic outlook: "tornado", "hail", or "wind" on days 1 and 2;
 	/// "severe" (or "any") on day 3.
 	[[nodiscard]] Result<ProbOutlookPayload> day_probabilistic(std::int32_t day,
@@ -119,6 +122,9 @@ public:
 
 	/// Categorical outlook for day 1, 2, or 3.
 	[[nodiscard]] Result<CategoricalOutlookPayload> query_categorical(std::int32_t day) const;
+
+	/// Hole-aware categorical map for day 1, 2, or 3. See `parse_categorical_map`.
+	[[nodiscard]] Result<CategoricalMap> query_categorical_map(std::int32_t day) const;
 
 	/// Probabilistic outlook: "tornado", "hail", or "wind" on days 1 and 2;
 	/// "severe" (or "any") on day 3.

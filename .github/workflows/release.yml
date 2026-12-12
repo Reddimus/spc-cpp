@@ -14,7 +14,10 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +35,7 @@ jobs:
           fi
 
       - name: Install dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -42,7 +46,15 @@ jobs:
         run: make test CMAKE_ARGS=-DSPC_WARNINGS_AS_ERRORS=ON
 
       - name: Check installed and FetchContent consumers
+        env:
+          SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
+          SPC_PACKAGE_TAG: ${{ github.ref_name }}
         run: ./tools/test_consumers.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-${{ matrix.os }}
+          path: ${{ runner.temp }}/packages/*.tar.gz
+          if-no-files-found: error
 
   release:
     needs: verify
@@ -72,6 +84,12 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sdk-*
+          merge-multiple: true
+          path: dist
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -80,5 +98,10 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             prerelease+=(--prerelease)
           fi
+          cd dist
+          base="spc-cpp-${GITHUB_REF_NAME#v}"
+          packages=("$base-Linux-x86_64.tar.gz" "$base-macos-universal.tar.gz")
+          sha256sum "${packages[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "${prerelease[@]}"
+            --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "${prerelease[@]}" \
+            "${packages[@]}" SHA256SUMS

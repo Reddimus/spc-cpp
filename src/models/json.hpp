@@ -7,8 +7,10 @@
 
 #pragma once
 
+#include "spc/error.hpp"
 #include "spc/types.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <glaze/glaze.hpp>
@@ -22,6 +24,11 @@
 namespace spc::detail {
 
 using Json = glz::generic;
+
+Error current_failure() noexcept;
+bool truncated_page(const Json& root);
+std::optional<std::chrono::sys_seconds> spc_time(std::string_view spc_ts);
+Polygon read_ring(const Json& ring);
 
 /// `obj[key]`, or nullptr when `obj` is not an object or has no such key.
 const Json* lookup(const Json& obj, const char* key);

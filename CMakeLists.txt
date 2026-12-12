@@ -31,6 +31,7 @@ include(CMakePackageConfigHelpers)
 option(SPC_BUILD_TESTS "Build the unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(SPC_BUILD_EXAMPLES "Build the examples" ${PROJECT_IS_TOP_LEVEL})
 option(SPC_INSTALL "Generate install and package-config rules" ${PROJECT_IS_TOP_LEVEL})
+option(SPC_BUILD_CLI "Build the spc-outlook command" OFF)
 # Off even at top level, since it fetches Google Benchmark. Never installed.
 option(SPC_BUILD_BENCHMARKS "Build the benchmarks" OFF)
 # Off by default: LTO puts compiler-specific bitcode in the static libraries,
@@ -125,6 +126,15 @@ if(SPC_GLAZE_TARGET)
 endif()
 
 add_subdirectory(src)
+
+if(SPC_BUILD_CLI)
+    add_executable(spc-outlook src/cli.cpp)
+    target_link_libraries(spc-outlook PRIVATE spc::spc)
+    spc_set_warnings(spc-outlook)
+    if(SPC_INSTALL)
+        install(TARGETS spc-outlook RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
+endif()
 
 if(SPC_BUILD_TESTS)
     FetchContent_Declare(
