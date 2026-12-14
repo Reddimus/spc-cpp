@@ -105,7 +105,8 @@ inline void fuzz_day4_8_for_day(std::string_view body, std::int32_t day) {
 
 inline void fuzz_day4_8(std::string_view body) {
 	const std::int32_t day =
-		body.empty() ? 4 : 4 + static_cast<std::int32_t>(static_cast<unsigned char>(body[0]) % 5U);
+		body.empty() ? 4
+					 : 4 + static_cast<std::int32_t>(static_cast<unsigned char>(body.back()) % 5U);
 	fuzz_day4_8_for_day(body, day);
 }
 

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -39,9 +40,11 @@ std::vector<std::filesystem::path> regular_files(const std::filesystem::path& di
 	return files;
 }
 
-ExactBuffer read_exact_bytes(const std::filesystem::path& path) {
+std::optional<ExactBuffer> read_exact_bytes(const std::filesystem::path& path) {
 	std::ifstream file(path, std::ios::binary);
-	EXPECT_TRUE(file.is_open()) << "cannot open " << path;
+	if (!file.is_open()) {
+		return std::nullopt;
+	}
 	std::ostringstream buffer;
 	buffer << file.rdbuf();
 	const std::string text = buffer.str();
@@ -59,10 +62,12 @@ void replay_directory(const std::filesystem::path& dir) {
 	ASSERT_FALSE(files.empty()) << "empty corpus directory: " << dir;
 	for (const std::filesystem::path& path : files) {
 		SCOPED_TRACE(path.filename().string());
-		const ExactBuffer buf = read_exact_bytes(path);
-		const std::string_view body = buf.view();
+		const std::optional<ExactBuffer> buf = read_exact_bytes(path);
+		ASSERT_TRUE(buf.has_value()) << "cannot open " << path;
+		const std::string_view body = buf->view();
 		spc::fuzz::fuzz_arcgis_geojson(body);
 		spc::fuzz::fuzz_categorical_map(body);
+		spc::fuzz::fuzz_day4_8(body);
 		for (std::int32_t day = 4; day <= 8; ++day) {
 			spc::fuzz::fuzz_day4_8_for_day(body, day);
 		}

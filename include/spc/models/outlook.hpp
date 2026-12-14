@@ -132,6 +132,7 @@ private:
 
 /// Parse a categorical outlook (GeoJSON or Esri). `day_offset` is copied into
 /// the payload. Bands with an unknown label or no rings are skipped.
+/// @note Prefer parse_categorical_map() for hole-aware, validated lookups.
 /// @throws std::runtime_error for invalid JSON or Esri geometry that cannot be converted.
 [[nodiscard]] CategoricalOutlookPayload parse_categorical(std::string_view body,
 														  std::int32_t day_offset);
