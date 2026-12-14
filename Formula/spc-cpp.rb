@@ -1,8 +1,8 @@
 class SpcCpp < Formula
   desc "Read NOAA Storm Prediction Center outlooks from the terminal or C++"
   homepage "https://github.com/Reddimus/spc-cpp"
-  url "https://github.com/Reddimus/spc-cpp/releases/download/v0.4.25/spc-cpp-0.4.25-macos-universal.tar.gz"
-  sha256 "4fa2be5be2ff0d43d60953cc80b104ddad5a55d3a771d82220ea139c6cae0c4d"
+  url "https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/spc-cpp-0.4.26-macos-universal.tar.gz"
+  sha256 "896a3e6bd44a424a4c1adefb0cfcdf1360526105270e5d824c8ff9c36f9ac68e"
   license "MIT"
 
   depends_on macos: :ventura
