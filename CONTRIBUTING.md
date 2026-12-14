@@ -53,12 +53,21 @@ make test-consumers   # Unpack and test the CLI, find_package, FetchContent and 
 make docs             # API reference; fails on undocumented public symbols (requires Doxygen and Python 3)
 ```
 
-You can also run sanitizers and `clang-tidy` locally:
+You can also run sanitizers, libFuzzer targets, and `clang-tidy` locally:
 
 ```bash
 make test BUILD_DIR=build-asan CMAKE_ARGS=-DSPC_ENABLE_SANITIZERS=ON
 make test BUILD_DIR=build-tsan CMAKE_ARGS=-DSPC_ENABLE_THREAD_SANITIZER=ON
 make tidy
+```
+
+`make test` replays `tests/fuzz/corpus/` through every parser entrypoint deterministically. To run coverage-guided fuzzing with LLVM Clang (`libclang-rt` / libFuzzer, not Apple Clang):
+
+```bash
+cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ \
+  -DSPC_ENABLE_SANITIZERS=ON -DSPC_BUILD_FUZZERS=ON -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF
+cmake --build build-fuzz --parallel
+./build-fuzz/tests/fuzz/spc_fuzz_arcgis tests/fuzz/corpus -max_total_time=30
 ```
 
 `make tidy` needs clang-tidy 18, which CI runs on Ubuntu 24.04. LLVM 18 does not build against current macOS SDKs, so on a Mac run it in a container:

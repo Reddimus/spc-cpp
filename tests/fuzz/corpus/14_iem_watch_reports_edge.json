@@ -1,0 +1,1 @@
+{"features":[{"properties":null},{"properties":42},{"properties":{"number":1e20,"year":"2026","is_pds":true,"max_hail_size":"nan","max_wind_gust_knots":"inf","magf":"75xyz","lon":"inf","lat":"-inf","name":"NoArea"},"geometry":{"type":"Point","coordinates":[0,0]}}]}

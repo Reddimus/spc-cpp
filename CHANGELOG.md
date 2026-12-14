@@ -6,12 +6,29 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.26] - 2026-12-13
+
+### Added
+
+- Opt-in Clang `libFuzzer` targets (`SPC_BUILD_FUZZERS=ON`) for the ArcGIS/GeoJSON,
+  `CategoricalMap`, and Day 4–8 parsers, paired with a compact seed corpus in
+  `tests/fuzz/corpus/` replayed deterministically in CTest and CI.
+- Deterministic seeded SplitMix64 property tests in `tests/test_geometry.cpp`
+  covering shifted/scaled polygons, winding reversal, bounding-box exclusion,
+  degenerate/collinear rings, hole exclusion, and island inclusion.
+
+### Changed
+
+- `SPC_ENABLE_SANITIZERS=ON` now passes `-fno-sanitize-recover=all` so sanitizer
+  diagnostics fail immediately, and CI enables strict `ASAN_OPTIONS` alongside
+  `UBSAN_OPTIONS` plus a Clang 19 libFuzzer corpus replay check.
+
+## [0.4.25] - 2026-12-12
+
 ### Changed
 
 - The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.25.
   Homebrew includes `spc-static-feed` and its offline Day 4 example.
-
-## [0.4.25] - 2026-12-12
 
 ### Fixed
 
