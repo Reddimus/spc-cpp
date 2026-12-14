@@ -185,14 +185,17 @@ TEST(Geometry, PropertyDegenerateAndCollinearRingsContainNothing) {
 		EXPECT_FALSE(point_in_polygon(base.lon, base.lat, repeated));
 		EXPECT_FALSE(point_in_polygon(base.lon + 0.5, base.lat, repeated));
 
-		const double dir_x = rng.uniform(0.5, 2.0);
-		const double dir_y = rng.uniform(-2.0, 2.0);
+		const double dir_x = trial == 0 ? 1.5 : (trial == 1 ? 0.0 : rng.uniform(0.5, 2.0));
+		const double dir_y = trial == 0 ? 0.0 : (trial == 1 ? 1.5 : rng.uniform(-2.0, 2.0));
 		Polygon collinear;
 		for (int i = 0; i < 5; ++i) {
 			const double t = static_cast<double>(i) * 0.25;
 			collinear.push_back({base.lon + t * dir_x, base.lat + t * dir_y});
 		}
 		collinear.push_back(collinear.front());
+		const LonLat mid{base.lon + 0.5 * dir_x, base.lat + 0.5 * dir_y};
+		EXPECT_FALSE(point_in_polygon(mid.lon - 0.5, mid.lat, collinear));
+		EXPECT_FALSE(point_in_polygon(mid.lon + 0.5, mid.lat, collinear));
 		EXPECT_FALSE(point_in_polygon(base.lon - dir_y, base.lat + dir_x, collinear));
 	}
 }

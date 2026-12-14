@@ -64,11 +64,15 @@ make tidy
 `make test` replays `tests/fuzz/corpus/` through every parser entrypoint deterministically. To run coverage-guided fuzzing with LLVM Clang (`libclang-rt` / libFuzzer, not Apple Clang):
 
 ```bash
-cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ \
+# Ubuntu 24.04 (install clang-19 libclang-rt-19-dev); on macOS use "$(brew --prefix llvm)/bin/clang++"
+cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++-19 \
   -DSPC_ENABLE_SANITIZERS=ON -DSPC_BUILD_FUZZERS=ON -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF
 cmake --build build-fuzz --parallel
-./build-fuzz/tests/fuzz/spc_fuzz_arcgis tests/fuzz/corpus -max_total_time=30
+mkdir -p build-fuzz/corpus
+./build-fuzz/tests/fuzz/spc_fuzz_arcgis build-fuzz/corpus tests/fuzz/corpus -max_total_time=30
 ```
+
+Available fuzzer binaries in `build-fuzz/tests/fuzz/`: `spc_fuzz_arcgis`, `spc_fuzz_categorical_map`, and `spc_fuzz_day4_8`. Pass a writable scratch directory first so `tests/fuzz/corpus` stays clean.
 
 `make tidy` needs clang-tidy 18, which CI runs on Ubuntu 24.04. LLVM 18 does not build against current macOS SDKs, so on a Mac run it in a container:
 
@@ -146,6 +150,6 @@ flowchart LR
 - **Releasing:**
   1. Open a PR updating [`include/spc/version.hpp`](include/spc/version.hpp), dating a `[X.Y.Z] - YYYY-MM-DD` section in [`CHANGELOG.md`](CHANGELOG.md), and updating `GIT_TAG` (and `find_package` on minor bumps) in [`README.md`](README.md). Link only published assets. Verify with `make test-consumers`.
   2. After merging, tag `main` (`git tag -s vX.Y.Z -m "Release X.Y.Z" && git push origin vX.Y.Z`). The workflow validates the version, tests the archives and publishes them with the changelog notes. Check `SHA256SUMS`. With `provenance.jsonl` beside each archive, run `python3 tools/verify_download.py FILENAME COMMIT --tag vX.Y.Z` against the tagged commit. Check the API reference at `https://reddimus.github.io/spc-cpp/vX.Y.Z/`.
-  3. After a stable release, update the URL and SHA-256 in [the Homebrew formula](Formula/spc-cpp.rb) from the published macOS archive and `SHA256SUMS`. CI installs the formula and runs the saved example on Intel.
+  3. After a stable release, update the URL and SHA-256 in [the Homebrew formula](Formula/spc-cpp.rb) from the published macOS archive and `SHA256SUMS`, and update the stable download links, `SHA256SUMS`, and `provenance.jsonl` references in [`README.md`](README.md). CI installs the formula and runs the saved example on Intel.
   4. In the same PR, update [the vcpkg port](ports/spc-cpp) with the release version and source archive SHA-512. Keep Glaze pinned to the release's version. Stage the port and use `git write-tree --prefix=ports/spc-cpp/` for the new `git-tree` in `versions/s-/spc-cpp.json`. Prepend the entry, retain previous versions and update `versions/baseline.json`. For packaging-only changes, increment `port-version` instead.
 - **Private vulnerability reporting:** Keep GitHub private vulnerability reporting enabled under repository Security settings (`gh api repos/Reddimus/spc-cpp/private-vulnerability-reporting`).

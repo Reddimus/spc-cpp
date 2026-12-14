@@ -91,7 +91,7 @@ jobs:
             -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF
           cmake --build build-fuzz --parallel
           for fuzzer in build-fuzz/tests/fuzz/spc_fuzz_*; do
-            "$fuzzer" tests/fuzz/corpus/*
+            "$fuzzer" -runs=0 tests/fuzz/corpus/*
           done
 
   # The README build on a Mac: Apple Clang and the system libcurl. One
