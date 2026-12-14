@@ -1,0 +1,1 @@
+{"features":[{"attributes":{"LABEL":"CIG3","dn":8},"geometry":{"rings":[[[0,1],[1,1],[1,0],[0,0],[0,1]]]}},{"properties":{"LABEL":"30","label":"-5"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[0,2],[0,0]]]}},{"properties":{"LABEL":"Probability Too Low","dn":0},"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]}

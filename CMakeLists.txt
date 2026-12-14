@@ -33,6 +33,8 @@ option(SPC_INSTALL "Generate install and package-config rules" ${PROJECT_IS_TOP_
 option(SPC_BUILD_CLI "Build the spc-outlook command" OFF)
 # Off even at top level, since it fetches Google Benchmark. Never installed.
 option(SPC_BUILD_BENCHMARKS "Build the benchmarks" OFF)
+# Off by default: libFuzzer requires Clang. Never installed.
+option(SPC_BUILD_FUZZERS "Build libFuzzer targets (requires Clang)" OFF)
 # Off by default: LTO puts compiler-specific bitcode in the static libraries,
 # which a consumer on another compiler or version cannot link.
 option(SPC_ENABLE_LTO "Enable link-time optimization for Release builds" OFF)
@@ -87,8 +89,21 @@ if(SPC_BUILD_BENCHMARKS AND (SPC_ENABLE_SANITIZERS OR SPC_ENABLE_THREAD_SANITIZE
         "benchmarks replace operator new and delete, as the sanitizer runtimes do")
 endif()
 if(SPC_ENABLE_SANITIZERS)
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
     add_link_options(-fsanitize=address,undefined)
+endif()
+if(SPC_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC)
+        message(FATAL_ERROR "SPC_BUILD_FUZZERS requires LLVM Clang with libFuzzer")
+    endif()
+    if(SPC_ENABLE_THREAD_SANITIZER)
+        message(FATAL_ERROR "SPC_BUILD_FUZZERS cannot be combined with ThreadSanitizer")
+    endif()
+    if(SPC_BUILD_BENCHMARKS)
+        message(FATAL_ERROR "SPC_BUILD_FUZZERS cannot be combined with SPC_BUILD_BENCHMARKS")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link)
+    add_link_options(-fsanitize=fuzzer-no-link)
 endif()
 if(SPC_ENABLE_THREAD_SANITIZER)
     add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
@@ -158,7 +173,7 @@ if(SPC_BUILD_CLI)
     add_executable(spc-outlook src/main.cpp src/cli.cpp)
     target_link_libraries(spc-outlook PRIVATE spc::spc)
     spc_set_warnings(spc-outlook)
-    if(SPC_INSTALL)
+    if(SPC_INSTALL AND NOT SPC_BUILD_FUZZERS)
         install(TARGETS spc-outlook RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     endif()
 endif()
@@ -195,7 +210,11 @@ if(SPC_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
-if(SPC_INSTALL)
+if(SPC_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
+endif()
+
+if(SPC_INSTALL AND NOT SPC_BUILD_FUZZERS)
     set(SPC_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/spc")
 
     install(TARGETS spc_core spc_http spc_models spc_api spc

@@ -6,6 +6,7 @@ add_executable(spc_tests
     test_categorical_map.cpp
     test_cli.cpp
     test_client.cpp
+    test_fuzz_corpus.cpp
     test_geometry.cpp
     test_golden.cpp
     test_locale.cpp
@@ -59,6 +60,7 @@ target_include_directories(spc_tests PRIVATE
 target_link_libraries(spc_tests PRIVATE glaze::glaze)
 target_compile_definitions(spc_tests PRIVATE
     SPC_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    SPC_FUZZ_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus"
     SPC_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     SPC_PROJECT_VERSION="${spc_build_version}"
 )

@@ -36,7 +36,7 @@ jobs:
             options: -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_CXX_FLAGS=-stdlib=libc++
           - check: build-linux-clang19
             os: ubuntu-24.04
-            packages: clang-19
+            packages: clang-19 libclang-rt-19-dev
             options: -DCMAKE_CXX_COMPILER=clang++-19
     env:
       PACKAGES: ${{ matrix.packages }}
@@ -80,6 +80,19 @@ jobs:
         run: |
           build/benchmarks/spc_benchmarks --benchmark_dry_run=true
           make fixtures-check lint test-tools
+      - name: Build fuzzers and replay seed corpus under ASan+UBSan
+        if: matrix.check == 'build-linux-clang19'
+        env:
+          ASAN_OPTIONS: detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++-19 \
+            -DSPC_WARNINGS_AS_ERRORS=ON -DSPC_ENABLE_SANITIZERS=ON -DSPC_BUILD_FUZZERS=ON \
+            -DSPC_BUILD_TESTS=OFF -DSPC_BUILD_EXAMPLES=OFF
+          cmake --build build-fuzz --parallel
+          for fuzzer in build-fuzz/tests/fuzz/spc_fuzz_*; do
+            "$fuzzer" -runs=0 tests/fuzz/corpus/*
+          done
 
   # The README build on a Mac: Apple Clang and the system libcurl. One
   # universal binary targeting macOS 13.4 covers both architectures, and
@@ -252,9 +265,10 @@ jobs:
     steps:
       - *checkout
       - *linux-deps
-      - run: make debug CMAKE_ARGS="-D${{ matrix.option }}=ON -DSPC_BUILD_EXAMPLES=OFF"
+      - run: make debug CMAKE_ARGS="-D${{ matrix.option }}=ON -DSPC_BUILD_EXAMPLES=OFF -DSPC_WARNINGS_AS_ERRORS=ON"
       - run: ctest --test-dir build --output-on-failure
         env:
+          ASAN_OPTIONS: detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
 
   clang-tidy:
