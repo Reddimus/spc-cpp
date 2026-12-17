@@ -6,9 +6,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Changed
+## [0.4.27] - 2026-12-16
 
-- The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.26.
+### Fixed
+
+- `parse_categorical_map` and `StaticFeedClient::day_categorical_map` return an
+  empty, dated map when SPC forecasts no thunderstorms, instead of a `ParseError`
+  for the feed's "No Thunderstorms Forecast" placeholder.
+- `ArcGISClient::query_layer` returns `InvalidRequest` for an `ArcGISService`
+  value outside the enum instead of querying the Outlooks MapServer.
 
 ## [0.4.26] - 2026-12-13
 
@@ -26,6 +32,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `SPC_ENABLE_SANITIZERS=ON` now passes `-fno-sanitize-recover=all` so sanitizer
   diagnostics fail immediately, and CI enables strict `ASAN_OPTIONS` alongside
   `UBSAN_OPTIONS` plus a Clang 19 libFuzzer corpus replay check.
+- The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.26.
 
 ## [0.4.25] - 2026-12-12
 

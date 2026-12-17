@@ -30,7 +30,7 @@ static int print_category(const spc::StaticFeedClient& client, std::int32_t day)
 		std::cerr << "Day " << day << ": ";
 		return failure(map.error());
 	}
-	if (map->empty()) {
+	if (map->empty() && !map->valid_until()) {
 		std::cout << "Day " << day << ": empty map (validity unknown)\n";
 		return 0;
 	}

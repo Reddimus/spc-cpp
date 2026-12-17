@@ -241,13 +241,13 @@ With CMake 3.28+, save [spc.cmake](https://reddimus.github.io/spc-cpp/spc.cmake)
 
 For the pinned Day 4–8 preview without Git or Pages, use [spc-preview.cmake](cmake/spc-preview.cmake) and `include(spc-preview.cmake)` instead. It checks the GitHub source archive by SHA-256 and needs an installed libcurl development package.
 
-With Git, fetch the signed `v0.4.26` tag (see [Releases](https://github.com/Reddimus/spc-cpp/releases)):
+With Git, fetch the signed `v0.4.27` tag (see [Releases](https://github.com/Reddimus/spc-cpp/releases)):
 
 ```cmake
 include(FetchContent)
 FetchContent_Declare(spc_cpp
     GIT_REPOSITORY https://github.com/Reddimus/spc-cpp.git
-    GIT_TAG v0.4.26
+    GIT_TAG v0.4.27
 )
 FetchContent_MakeAvailable(spc_cpp)
 ```

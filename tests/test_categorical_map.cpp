@@ -52,6 +52,49 @@ TEST(CategoricalMap, EmptyIsNotMalformedAndInvalidPointsAreNotMisses) {
 	}
 }
 
+// From the Day 3 static feed issued 2026-12-16 19:02 UTC.
+constexpr std::string_view kNoThunderstorms =
+	R"({"type":"Feature","geometry":{"type":"GeometryCollection","geometries":[]},
+	"properties":{"DN":0,"VALID":"202612181200","EXPIRE":"202612191200","ISSUE":"202612161902",
+	"LABEL":"No Thunderstorms Forecast","LABEL2":""}})";
+
+std::string collection(std::string_view features) {
+	return std::string{R"({"type":"FeatureCollection","features":[)"} + std::string{features} +
+		   "]}";
+}
+
+TEST(CategoricalMap, NoThunderstormsIsADatedEmptyMap) {
+	using namespace std::chrono;
+	const std::string body = collection(kNoThunderstorms);
+	const Result<CategoricalMap> map = parse_categorical_map(body);
+	ASSERT_TRUE(map) << map.error().message;
+	EXPECT_TRUE(map->empty());
+	EXPECT_EQ(map->labels_at({-97.34, 37.69}), Labels{});
+	EXPECT_EQ(map->issued_at(), sys_days{December / 16 / 2026} + 19h + 2min);
+	EXPECT_EQ(map->validity_at(sys_days{December / 18 / 2026} + 12h), OutlookValidity::InEffect);
+	EXPECT_TRUE(parse_categorical(body, 3).features.empty());
+	const auto with = [](std::string_view from, std::string_view to) {
+		std::string feature{kNoThunderstorms};
+		return feature.replace(feature.find(from), from.size(), to);
+	};
+	EXPECT_TRUE(parse_categorical_map(collection(with("\"DN\":0", "\"DN\":\"0\""))));
+	// Only a lone DN 0 feature without geometry is the placeholder.
+	for (const std::string& features :
+		 {with("\"DN\":0", "\"DN\":3"), with("GeometryCollection", "MultiPolygon"),
+		  with("[]", R"([{"type":"Point","coordinates":[0,0]}])"),
+		  std::string{kNoThunderstorms} + ',' + std::string{kNoThunderstorms}}) {
+		const Result<CategoricalMap> invalid = parse_categorical_map(collection(features));
+		ASSERT_FALSE(invalid) << features;
+		EXPECT_EQ(invalid.error().code, ErrorCode::ParseError);
+	}
+	// Nor can it start a longer ArcGIS result.
+	const std::string truncated = R"({"exceededTransferLimit":true,)" + body.substr(1);
+	const Result<CategoricalMap> paged =
+		ArcGISClient(std::make_shared<test::FixedTransport>(truncated)).query_categorical_map(3);
+	ASSERT_FALSE(paged);
+	EXPECT_EQ(paged.error().code, ErrorCode::ParseError);
+}
+
 TEST(CategoricalMap, BothFeedsExcludeHolesAndPropagateFeedErrors) {
 	const std::string body = test::read_fixture("arcgis_day2_categorical.geojson");
 	const Result<CategoricalMap> day2 =
