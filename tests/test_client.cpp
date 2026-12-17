@@ -422,6 +422,13 @@ TEST(ClientRouting, UnsupportedRequestsFailBeforeNetworkAccess) {
 	EXPECT_EQ(outcome_of([&] { return arcgis.query_fire_weather(9); }), ErrorCode::InvalidRequest);
 	EXPECT_EQ(outcome_of([&] { return arcgis.query_layer(ArcGISService::FireWeather, 1, kmz); }),
 			  ErrorCode::InvalidRequest);
+	for (const int service : {3, 99, 255}) {
+		EXPECT_EQ(outcome_of([&] {
+					  return arcgis.query_layer(static_cast<ArcGISService>(service), 0, {});
+				  }),
+				  ErrorCode::InvalidRequest)
+			<< service;
+	}
 	EXPECT_TRUE(transport->requests.empty());
 }
 

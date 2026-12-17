@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.27] - 2026-12-16
+
+### Fixed
+
+- `parse_categorical_map` and `StaticFeedClient::day_categorical_map` return an
+  empty, dated map when SPC forecasts no thunderstorms, instead of a `ParseError`
+  for the feed's "No Thunderstorms Forecast" placeholder.
+- `ArcGISClient::query_layer` returns `InvalidRequest` for an `ArcGISService`
+  value outside the enum instead of querying the Outlooks MapServer.
+
 ### Changed
 
 - The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.26.

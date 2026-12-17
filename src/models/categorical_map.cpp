@@ -53,6 +53,15 @@ std::vector<Polygon> polygon_rings(const Json& polygon) {
 	return rings;
 }
 
+// SPC's static feed marks a day without thunderstorms with one DN 0 feature
+// whose geometry is an empty GeometryCollection.
+bool no_thunderstorms(const Json& features, const Json& fields, const Json& geometry) {
+	const Json* parts = detail::lookup(geometry, "geometries");
+	return features.get_array().size() == 1 && detail::dn_value(fields) == 0.0 &&
+		   detail::json_string(geometry, "type") == "GeometryCollection" && parts &&
+		   parts->is_array() && parts->get_array().empty();
+}
+
 } // namespace
 
 void detail::MapReader::append_areas(std::vector<MapArea>& areas, const Json& geometry) {
@@ -93,8 +102,9 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		if (!fields || !geometry || json_string(feature, "type") != "Feature") {
 			throw std::runtime_error("Incomplete categorical feature");
 		}
-		const CategoryIterator band = categorical_band(*fields);
-		if (band == kCategories.end()) {
+		const bool quiet = no_thunderstorms(*features, *fields, *geometry);
+		const CategoryIterator band = quiet ? kCategories.end() : categorical_band(*fields);
+		if (!quiet && band == kCategories.end()) {
 			throw std::runtime_error("Unknown categorical label");
 		}
 		const Time issued = timestamp(*fields, "ISSUE", "issue");
@@ -103,15 +113,17 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		if (start.has_value() != end.has_value() || (start && start >= end)) {
 			throw std::runtime_error("Invalid categorical validity period");
 		}
-		if (map.empty()) {
+		if (map.empty() && !map.issued_ && !map.start_) {
 			map.issued_ = issued;
 			map.start_ = start;
 			map.end_ = end;
 		} else if (map.issued_ != issued || map.start_ != start || map.end_ != end) {
 			throw std::runtime_error("Mixed categorical forecasts; fetch the whole map again");
 		}
-		const std::size_t index = static_cast<std::size_t>(band - kCategories.begin());
-		append_areas(map.bands_[index], *geometry);
+		if (!quiet) {
+			const std::size_t index = static_cast<std::size_t>(band - kCategories.begin());
+			append_areas(map.bands_[index], *geometry);
+		}
 	}
 }
 

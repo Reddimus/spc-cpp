@@ -72,6 +72,7 @@ private:
 /// Read a complete SPC categorical GeoJSON FeatureCollection. Returns ParseError
 /// for unknown bands, malformed rings, truncated pages or conflicting timestamps.
 /// ISSUE, VALID and EXPIRE, when present, must be UTC YYYYMMDDHHMM strings.
+/// SPC's "No Thunderstorms Forecast" placeholder gives an empty map that keeps its times.
 [[nodiscard]] Result<CategoricalMap> parse_categorical_map(std::string_view body);
 
 /// Highest contours at one point for the same forecast period. Missing is not zero.

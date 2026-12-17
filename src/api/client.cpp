@@ -679,6 +679,8 @@ Result<std::vector<std::string>> ArcGISClient::query_layer(ArcGISService service
 		case ArcGISService::MesoscaleDiscussions:
 			base = kArcGisMesoscale;
 			break;
+		default:
+			return std::unexpected(Error::invalid_request("Unknown ArcGIS service"));
 	}
 	// The budget's byte limit bounds what `pages` retains.
 	CallBudget budget = impl_->call_budget();
