@@ -73,17 +73,26 @@ TEST(CategoricalMap, NoThunderstormsIsADatedEmptyMap) {
 	EXPECT_EQ(map->issued_at(), sys_days{December / 16 / 2026} + 19h + 2min);
 	EXPECT_EQ(map->validity_at(sys_days{December / 18 / 2026} + 12h), OutlookValidity::InEffect);
 	EXPECT_TRUE(parse_categorical(body, 3).features.empty());
+	const auto with = [](std::string_view from, std::string_view to) {
+		std::string feature{kNoThunderstorms};
+		return feature.replace(feature.find(from), from.size(), to);
+	};
+	EXPECT_TRUE(parse_categorical_map(collection(with("\"DN\":0", "\"DN\":\"0\""))));
 	// Only a lone DN 0 feature without geometry is the placeholder.
-	std::string risk{kNoThunderstorms};
-	risk.replace(risk.find("\"DN\":0"), 6, "\"DN\":3");
-	std::string drawn{kNoThunderstorms};
-	drawn.replace(drawn.find("[]"), 2, R"([{"type":"Point","coordinates":[0,0]}])");
-	const std::string twice = std::string{kNoThunderstorms} + ',' + std::string{kNoThunderstorms};
-	for (const std::string& features : {risk, drawn, twice}) {
+	for (const std::string& features :
+		 {with("\"DN\":0", "\"DN\":3"), with("GeometryCollection", "MultiPolygon"),
+		  with("[]", R"([{"type":"Point","coordinates":[0,0]}])"),
+		  std::string{kNoThunderstorms} + ',' + std::string{kNoThunderstorms}}) {
 		const Result<CategoricalMap> invalid = parse_categorical_map(collection(features));
 		ASSERT_FALSE(invalid) << features;
 		EXPECT_EQ(invalid.error().code, ErrorCode::ParseError);
 	}
+	// Nor can it start a longer ArcGIS result.
+	const std::string truncated = R"({"exceededTransferLimit":true,)" + body.substr(1);
+	const Result<CategoricalMap> paged =
+		ArcGISClient(std::make_shared<test::FixedTransport>(truncated)).query_categorical_map(3);
+	ASSERT_FALSE(paged);
+	EXPECT_EQ(paged.error().code, ErrorCode::ParseError);
 }
 
 TEST(CategoricalMap, BothFeedsExcludeHolesAndPropagateFeedErrors) {

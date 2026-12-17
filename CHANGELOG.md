@@ -16,10 +16,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ArcGISClient::query_layer` returns `InvalidRequest` for an `ArcGISService`
   value outside the enum instead of querying the Outlooks MapServer.
 
-### Changed
-
-- The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.26.
-
 ## [0.4.26] - 2026-12-13
 
 ### Added
@@ -36,6 +32,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `SPC_ENABLE_SANITIZERS=ON` now passes `-fno-sanitize-recover=all` so sanitizer
   diagnostics fail immediately, and CI enables strict `ASAN_OPTIONS` alongside
   `UBSAN_OPTIONS` plus a Clang 19 libFuzzer corpus replay check.
+- The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.26.
 
 ## [0.4.25] - 2026-12-12
 

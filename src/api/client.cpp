@@ -669,9 +669,10 @@ Result<std::vector<std::string>> ArcGISClient::query_layer(ArcGISService service
 		return std::unexpected(
 			Error::invalid_request("QueryParams::f must be json, pjson, or geojson"));
 	}
-	std::string_view base = kArcGisOutlooks;
+	std::string_view base;
 	switch (service) {
 		case ArcGISService::Outlooks:
+			base = kArcGisOutlooks;
 			break;
 		case ArcGISService::FireWeather:
 			base = kArcGisFireWeather;
@@ -679,8 +680,9 @@ Result<std::vector<std::string>> ArcGISClient::query_layer(ArcGISService service
 		case ArcGISService::MesoscaleDiscussions:
 			base = kArcGisMesoscale;
 			break;
-		default:
-			return std::unexpected(Error::invalid_request("Unknown ArcGIS service"));
+	}
+	if (base.empty()) {
+		return std::unexpected(Error::invalid_request("Unknown ArcGIS service"));
 	}
 	// The budget's byte limit bounds what `pages` retains.
 	CallBudget budget = impl_->call_budget();

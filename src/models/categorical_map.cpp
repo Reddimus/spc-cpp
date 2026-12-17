@@ -53,12 +53,9 @@ std::vector<Polygon> polygon_rings(const Json& polygon) {
 	return rings;
 }
 
-// SPC's static feed marks a day without thunderstorms with one DN 0 feature
-// whose geometry is an empty GeometryCollection.
-bool no_thunderstorms(const Json& features, const Json& fields, const Json& geometry) {
+bool empty_collection(const Json& geometry) {
 	const Json* parts = detail::lookup(geometry, "geometries");
-	return features.get_array().size() == 1 && detail::dn_value(fields) == 0.0 &&
-		   detail::json_string(geometry, "type") == "GeometryCollection" && parts &&
+	return detail::json_string(geometry, "type") == "GeometryCollection" && parts &&
 		   parts->is_array() && parts->get_array().empty();
 }
 
@@ -102,7 +99,11 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		if (!fields || !geometry || json_string(feature, "type") != "Feature") {
 			throw std::runtime_error("Incomplete categorical feature");
 		}
-		const bool quiet = no_thunderstorms(*features, *fields, *geometry);
+		// SPC's static feed marks a day without thunderstorms with one DN 0
+		// feature and no geometry. It has to be the whole map.
+		const bool quiet = map.empty() && features->get_array().size() == 1 &&
+						   !truncated_page(root) && dn_value(*fields) == 0.0 &&
+						   empty_collection(*geometry);
 		const CategoryIterator band = quiet ? kCategories.end() : categorical_band(*fields);
 		if (!quiet && band == kCategories.end()) {
 			throw std::runtime_error("Unknown categorical label");
@@ -113,7 +114,7 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 		if (start.has_value() != end.has_value() || (start && start >= end)) {
 			throw std::runtime_error("Invalid categorical validity period");
 		}
-		if (map.empty() && !map.issued_ && !map.start_) {
+		if (map.empty()) {
 			map.issued_ = issued;
 			map.start_ = start;
 			map.end_ = end;
