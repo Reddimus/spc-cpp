@@ -8,7 +8,7 @@
 
 Check a location against a NOAA Storm Prediction Center (SPC) outlook from the terminal or C++23. No API key required. These maps are saved examples, not live warnings. For current forecasts, visit the [Storm Prediction Center](https://www.spc.noaa.gov/).
 
-[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · API reference: [v0.4.26](https://reddimus.github.io/spc-cpp/v0.4.26/) / [main](https://reddimus.github.io/spc-cpp/) · [Releases](https://github.com/Reddimus/spc-cpp/releases) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
+[Explore four maps without installing](#supported-products) · [Build a C++ app](#install-and-build) · API reference: [v0.4.27](https://reddimus.github.io/spc-cpp/v0.4.27/) / [main](https://reddimus.github.io/spc-cpp/) · [Releases](https://github.com/Reddimus/spc-cpp/releases) · [Report a bug or request a feature](https://github.com/Reddimus/spc-cpp/issues/new/choose)
 
 ![Day 2 outlook for May 18, 2026, with Wichita marked inside the yellow and orange outlines](docs/assets/outlook-overview.png)
 
@@ -31,16 +31,16 @@ spc-outlook -97.34 37.69 --file "$(brew --prefix spc-cpp)/share/spc-cpp/sample.g
 
 For the offline Day 4 example, run `spc-static-feed "$(brew --prefix spc-cpp)/share/spc-cpp/day4.geojson"`.
 
-**Stable downloads ([v0.4.26](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.26)):** Each archive includes both commands, saved maps and the C++ SDK. No compiler or GitHub login needed to run the commands. Earlier releases can return expired Day 4–8 static outlooks.
+**Stable downloads ([v0.4.27](https://github.com/Reddimus/spc-cpp/releases/tag/v0.4.27)):** Each archive includes both commands, saved maps and the C++ SDK. No compiler or GitHub login needed to run the commands. Earlier releases can return expired Day 4–8 static outlooks.
 
-- **Windows:** [x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/spc-cpp-0.4.26-Windows-x86_64.zip) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/spc-cpp-0.4.26-Windows-aarch64.zip). No Visual C++ Redistributable needed. In PowerShell: `(Get-FileHash FILENAME).Hash`.
-- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/spc-cpp-0.4.26-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
-- **Ubuntu 24.04:** [x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/spc-cpp-0.4.26-Linux-x86_64.tar.gz) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/spc-cpp-0.4.26-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
+- **Windows:** [x64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/spc-cpp-0.4.27-Windows-x86_64.zip) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/spc-cpp-0.4.27-Windows-aarch64.zip). No Visual C++ Redistributable needed. In PowerShell: `(Get-FileHash FILENAME).Hash`.
+- [macOS 13.4+](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/spc-cpp-0.4.27-macos-universal.tar.gz) (Intel or Apple silicon): `shasum -a 256 FILENAME`.
+- **Ubuntu 24.04:** [x86-64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/spc-cpp-0.4.27-Linux-x86_64.tar.gz) or [ARM64](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/spc-cpp-0.4.27-Linux-aarch64.tar.gz). Install `libcurl4t64` and `ca-certificates`. Check with `sha256sum FILENAME`.
 
-**Verify before extracting.** Compare the hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/SHA256SUMS). To check provenance, save [provenance.jsonl](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.26/provenance.jsonl) beside the archive. With Python 3 and GitHub CLI, run [verify_download.py](tools/verify_download.py) from a trusted checkout. Replace `FILENAME` with the unrenamed file. The check binds its name and hash to the release workflow, tag and commit.
+**Verify before extracting.** Compare the hash with [SHA256SUMS](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/SHA256SUMS). To check provenance, save [provenance.jsonl](https://github.com/Reddimus/spc-cpp/releases/download/v0.4.27/provenance.jsonl) beside the archive. With Python 3 and GitHub CLI, run [verify_download.py](tools/verify_download.py) from a trusted checkout. Replace `FILENAME` with the unrenamed file. The check binds its name and hash to the release workflow, tag and commit.
 
 ```bash
-python3 tools/verify_download.py FILENAME 5faf833a2c53025b5c9ce4a52c2cf912fbc8deee --tag v0.4.26
+python3 tools/verify_download.py FILENAME 5fbe7e3082dfeb5ab098bed6a5ea00e2e9d5a0bc --tag v0.4.27
 ```
 
 Extract the whole archive. In the folder containing `sample.geojson`, run `./bin/spc-outlook.exe -97.34 37.69 --file sample.geojson` in PowerShell, or on macOS and Linux:

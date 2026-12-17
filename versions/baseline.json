@@ -1,7 +1,7 @@
 {
   "default": {
     "spc-cpp": {
-      "baseline": "0.4.26",
+      "baseline": "0.4.27",
       "port-version": 0
     }
   }

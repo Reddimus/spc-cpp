@@ -1,6 +1,6 @@
 {
   "name": "spc-cpp",
-  "version": "0.4.26",
+  "version": "0.4.27",
   "description": "C++23 client for NOAA Storm Prediction Center products",
   "homepage": "https://github.com/Reddimus/spc-cpp",
   "license": "MIT",
