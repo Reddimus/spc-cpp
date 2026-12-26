@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.28.
+
 ## [0.4.28] - 2026-12-26
 
 ### Security
