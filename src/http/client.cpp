@@ -1,5 +1,6 @@
 #include "spc/http_client.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -91,6 +92,16 @@ bool is_https_url(std::string_view url) {
 bool is_absolute_url(std::string_view path) {
 	return (path.size() >= 6 && curl_strnequal(path.data(), "http:/", 6) != 0) ||
 		   is_https_url(path);
+}
+
+/// Whether `value` contains bytes forbidden in an HTTP field value (RFC 9110):
+/// NUL, CR, LF, other C0 controls outside HTAB, or DEL. libcurl writes
+/// CURLOPT_USERAGENT straight into the request header.
+bool has_invalid_header_bytes(std::string_view value) noexcept {
+	return std::ranges::any_of(value, [](char c) {
+		const unsigned char ch = static_cast<unsigned char>(c);
+		return (ch < 0x20U && ch != '\t') || ch == 0x7FU;
+	});
 }
 
 /// Whether CURLE_UNSUPPORTED_PROTOCOL for a request to `url` means no attempt
@@ -204,8 +215,12 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 	if (set == CURLE_OK) {
 		set = curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verify * 2L);
 	}
-	// A rejected option, such as a URL over libcurl's length limit, is
-	// rejected again on every attempt, so it is not a retryable NetworkError.
+	if (set == CURLE_OK) {
+		set = curl_easy_setopt(curl, CURLOPT_USERAGENT, config.user_agent.c_str());
+	}
+	// A rejected option, such as a URL or User-Agent over libcurl's length
+	// limit, is rejected again on every attempt, so it is not a retryable
+	// NetworkError.
 	if (set == CURLE_OUT_OF_MEMORY) {
 		return std::unexpected(Error::parse("out of memory while configuring the request"));
 	}
@@ -224,7 +239,6 @@ Result<HttpResponse> perform(Connection& connection, const std::string& url,
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 	curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
 	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-	curl_easy_setopt(curl, CURLOPT_USERAGENT, config.user_agent.c_str());
 	curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 
 	const CURLcode rc = curl_easy_perform(curl);
@@ -311,6 +325,10 @@ Result<HttpResponse> HttpClient::get(std::string_view path) const {
 	Impl& impl = *impl_;
 	if (impl.runtime->status() != CURLE_OK) {
 		return std::unexpected(Error::network(curl_easy_strerror(impl.runtime->status())));
+	}
+	if (has_invalid_header_bytes(impl.config.user_agent)) {
+		return std::unexpected(
+			Error::invalid_request("ClientConfig::user_agent must not contain control characters"));
 	}
 	const std::string url =
 		is_absolute_url(path) ? std::string{path} : impl.config.base_url + std::string{path};

@@ -6,11 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.28] - 2026-12-26
+
+### Security
+
+- `HttpClient::get` rejects `ClientConfig::user_agent` values containing HTTP
+  control characters (including CR, LF, NUL, and DEL) with
+  `ErrorCode::InvalidRequest` before sending, preventing HTTP header injection
+  and silent NUL truncation, and checks `CURLOPT_USERAGENT` for libcurl option
+  failures (such as inputs over 8 MB or allocation failures).
+
+### Fixed
+
+- `parse_categorical_map` and `StaticFeedClient::day_categorical_map` reject a
+  contradictory `DN 0` feature carrying a convective risk `LABEL` (such as
+  `"SLGT"` or `"HIGH"`) with an empty `GeometryCollection` as `ParseError`,
+  instead of treating it as a quiet-day placeholder.
+
+## [0.4.27] - 2026-12-16
+
 ### Changed
 
 - The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.27.
-
-## [0.4.27] - 2026-12-16
 
 ### Fixed
 

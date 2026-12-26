@@ -78,9 +78,12 @@ TEST(CategoricalMap, NoThunderstormsIsADatedEmptyMap) {
 		return feature.replace(feature.find(from), from.size(), to);
 	};
 	EXPECT_TRUE(parse_categorical_map(collection(with("\"DN\":0", "\"DN\":\"0\""))));
-	// Only a lone DN 0 feature without geometry is the placeholder.
+	EXPECT_TRUE(parse_categorical_map(collection(with("\"No Thunderstorms Forecast\"", "\"\""))));
+	// Only a lone DN 0 feature without geometry or a risk label is the placeholder.
 	for (const std::string& features :
-		 {with("\"DN\":0", "\"DN\":3"), with("GeometryCollection", "MultiPolygon"),
+		 {with("\"DN\":0", "\"DN\":3"), with("\"No Thunderstorms Forecast\"", "\"SLGT\""),
+		  with("\"No Thunderstorms Forecast\"", "\"HIGH\""),
+		  with("GeometryCollection", "MultiPolygon"),
 		  with("[]", R"([{"type":"Point","coordinates":[0,0]}])"),
 		  std::string{kNoThunderstorms} + ',' + std::string{kNoThunderstorms}}) {
 		const Result<CategoricalMap> invalid = parse_categorical_map(collection(features));

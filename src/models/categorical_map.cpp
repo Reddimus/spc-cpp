@@ -100,11 +100,12 @@ void detail::MapReader::append(CategoricalMap& map, const Json& root) {
 			throw std::runtime_error("Incomplete categorical feature");
 		}
 		// SPC's static feed marks a day without thunderstorms with one DN 0
-		// feature and no geometry. It has to be the whole map.
-		const bool quiet = map.empty() && features->get_array().size() == 1 &&
-						   !truncated_page(root) && dn_value(*fields) == 0.0 &&
-						   empty_collection(*geometry);
-		const CategoryIterator band = quiet ? kCategories.end() : categorical_band(*fields);
+		// feature and no geometry. It has to be the whole map, without a risk
+		// label contradicting DN 0.
+		const CategoryIterator band = categorical_band(*fields);
+		const bool quiet = band == kCategories.end() && map.empty() &&
+						   features->get_array().size() == 1 && !truncated_page(root) &&
+						   dn_value(*fields) == 0.0 && empty_collection(*geometry);
 		if (!quiet && band == kCategories.end()) {
 			throw std::runtime_error("Unknown categorical label");
 		}
