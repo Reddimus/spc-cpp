@@ -4,7 +4,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH source_path
     REPO Reddimus/spc-cpp
     REF "v${VERSION}"
-    SHA512 ea1a94e4fff7ae8e6222ab406a085e17280c1ec6ac43222e3bd947ffe33e10fb938f19766eb8777a18fa95c112cee05a2dace96970e9025dab4fc4c400dc512c
+    SHA512 b0c48450f41c462148235c34446ab9bf1e72ff91348d658ebd97a49efa159cccb0079872e2f3171d53afcdf84542c1bc7bee48fb53fab970fd08c967cd164e7b
 )
 vcpkg_from_github(
     OUT_SOURCE_PATH glaze_path
