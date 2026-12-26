@@ -360,6 +360,41 @@ TEST(HttpClient, RequestsItCannotSendAreInvalidAndNotRetried) {
 	EXPECT_TRUE(server.requests().empty());
 }
 
+TEST(HttpClient, RejectsInvalidUserAgentsBeforeSendingARequest) {
+	LoopbackServer server{[](const LoopbackRequest&) { return http_response("200 OK", "ok"); }};
+	const std::string nul{'\0'};
+	const std::vector<std::string> invalid = {
+		"bad\r\nX-Injected: evil",
+		"bad\rheader",
+		"bad\nheader",
+		"bad" + nul + "hidden",
+		"bad\x01"
+		"ctrl",
+		"bad\x7f"
+		"del",
+		std::string(8'000'001, 'a'),
+	};
+	for (const std::string& ua : invalid) {
+		ClientConfig config;
+		config.user_agent = ua;
+		const Result<HttpResponse> response = HttpClient{config}.get(server.url("/"));
+		ASSERT_FALSE(response) << ua.substr(0, 32);
+		EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest)
+			<< ua.substr(0, 32) << ": " << response.error().message;
+		EXPECT_FALSE(should_retry(response.error(), RetryPolicy{})) << ua.substr(0, 32);
+	}
+	EXPECT_TRUE(server.requests().empty());
+
+	// Printable ASCII, spaces, HTAB, and an empty User-Agent remain accepted.
+	for (const std::string& ua : {std::string{"spc-cpp-test/1.0\t(contact)"}, std::string{""}}) {
+		ClientConfig config;
+		config.user_agent = ua;
+		const Result<HttpResponse> response = HttpClient{config}.get(server.url("/ok"));
+		ASSERT_TRUE(response) << ua << ": " << response.error().message;
+		EXPECT_EQ(response->body, "ok");
+	}
+}
+
 TEST(HttpClient, RefusesARedirectToAnotherScheme) {
 	LoopbackServer server{[](const LoopbackRequest&) {
 		return http_response("302 Found", "", "Location: file:///etc/hosts\r\n");

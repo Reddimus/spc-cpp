@@ -32,7 +32,9 @@ struct ClientConfig {
 	/// what the SDK's clients do.
 	std::string base_url;
 	/// Sent with every request. Name your app and a contact, e.g.
-	/// "myapp/1.0 (you@example.com)", so the services can reach you.
+	/// "myapp/1.0 (you@example.com)", so the services can reach you. Control
+	/// characters (such as CR, LF, or NUL) fail before sending with
+	/// `ErrorCode::InvalidRequest`.
 	std::string user_agent{"spc-cpp/" SPC_VERSION_STRING " (contact@predictioncast.ai)"};
 	/// Transfer deadline: 0 (unlimited) through INT_MAX / 1000 seconds, for all
 	/// supported libcurl versions. Invalid values fail before sending.
