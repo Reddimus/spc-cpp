@@ -39,6 +39,9 @@ prints `x64` and `cl` reports version 19.44 or newer for x64.
 If `cmake --version` selects an older bundled copy, put the newer CMake
 `bin` directory first on `PATH` in that shell. Set `$env:VCPKG_ROOT` to a
 [bootstrapped vcpkg checkout](https://learn.microsoft.com/vcpkg/get_started/get-started).
+For VS 2026, use [vcpkg-tool 2025-10-10](https://github.com/microsoft/vcpkg-tool/releases/tag/2025-10-10)
+or later. If `& "$env:VCPKG_ROOT/vcpkg.exe" version` reports an older tool,
+update the checkout and rerun `bootstrap-vcpkg.bat`.
 CMake installs dependencies from `vcpkg.json` on the first configure.
 
 ```powershell
