@@ -2,8 +2,8 @@
 /// @brief RateLimiter: bad configs cannot crash or hang it, waits are
 /// bounded, and the refill rate is exact.
 ///
-/// CI machines oversleep, so timing checks only assert bounds that extra
-/// sleep cannot break: "not sooner than" and "gave up without waiting".
+/// Measure refill lower bounds from before construction. Only fail-fast
+/// checks need an upper bound, well below the configured wait limit.
 
 #include "spc/rate_limit.hpp"
 
@@ -20,9 +20,7 @@ using namespace spc;
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
-milliseconds elapsed_since(steady_clock::time_point start) {
-	return std::chrono::duration_cast<milliseconds>(steady_clock::now() - start);
-}
+constexpr milliseconds kMaxWait{5000};
 
 TEST(RateLimit, AZeroRefillIntervalIsClampedInsteadOfDividingByZero) {
 	RateLimiter::Config config;
@@ -82,34 +80,22 @@ TEST(RateLimit, AZeroSizedBucketStillEarnsTokens) {
 	config.refill_interval = milliseconds{5};
 	RateLimiter limiter{config};
 
-	EXPECT_TRUE(limiter.acquire_for(milliseconds{1000}));
+	EXPECT_TRUE(limiter.acquire_for(kMaxWait));
 }
 
 TEST(RateLimit, AnExhaustedDailyQuotaFailsFastInsteadOfWaitingForMidnight) {
 	RateLimiter::Config config;
 	config.daily_limit = 1;
+	config.max_wait = kMaxWait;
 	RateLimiter limiter{config};
 
 	ASSERT_TRUE(limiter.acquire());
 
 	const steady_clock::time_point start = steady_clock::now();
 	EXPECT_FALSE(limiter.acquire());
-	EXPECT_FALSE(limiter.acquire_for(milliseconds{5000}));
-	EXPECT_LT(elapsed_since(start).count(), 1000);
+	EXPECT_FALSE(limiter.acquire_for(kMaxWait));
+	EXPECT_LT(steady_clock::now() - start, kMaxWait / 2);
 	EXPECT_EQ(limiter.daily_requests_remaining(), 0);
-}
-
-TEST(RateLimit, AcquireWaitsForTheNextToken) {
-	RateLimiter::Config config;
-	config.max_tokens = 1;
-	config.initial_tokens = 0;
-	config.refill_interval = milliseconds{50};
-	RateLimiter limiter{config};
-
-	const steady_clock::time_point start = steady_clock::now();
-	ASSERT_TRUE(limiter.acquire());
-
-	EXPECT_GE(elapsed_since(start).count(), 45);
 }
 
 TEST(RateLimit, ABoundedWaitGivesUpAtOnceWhenNoTokenCanArriveInTime) {
@@ -120,42 +106,37 @@ TEST(RateLimit, ABoundedWaitGivesUpAtOnceWhenNoTokenCanArriveInTime) {
 	RateLimiter limiter{config};
 
 	const steady_clock::time_point start = steady_clock::now();
-	EXPECT_FALSE(limiter.acquire_for(milliseconds{5000}));
-	// Sleeping until the deadline would take the full 5 s.
-	EXPECT_LT(elapsed_since(start).count(), 2500);
+	EXPECT_FALSE(limiter.acquire_for(kMaxWait));
+	EXPECT_LT(steady_clock::now() - start, kMaxWait / 2);
 }
 
 TEST(RateLimit, TokensNeverArriveFasterThanConfigured) {
 	RateLimiter::Config config;
 	config.max_tokens = 1;
 	config.initial_tokens = 0;
-	config.refill_interval = milliseconds{20};
+	config.refill_interval = milliseconds{5};
+	const steady_clock::time_point start = steady_clock::now();
 	RateLimiter limiter{config};
 
-	const steady_clock::time_point start = steady_clock::now();
-	for (int i = 0; i < 10; ++i) {
+	for (int count = 1; count <= 10; ++count) {
 		ASSERT_TRUE(limiter.acquire());
+		EXPECT_GE(steady_clock::now() - start, count * config.refill_interval) << count;
 	}
-
-	EXPECT_GE(elapsed_since(start).count(), 195);
 }
 
 TEST(RateLimit, ARefillKeepsThePartialInterval) {
-	// After 1.5 intervals one token is due and half an interval is banked, so
-	// the next token is due 2 intervals from the start, not 1 interval after
-	// the refill. The bucket has room, so it keeps earning; oversleeping only
-	// makes the second check easier.
 	RateLimiter::Config config;
 	config.max_tokens = 5;
 	config.initial_tokens = 0;
-	config.refill_interval = milliseconds{100};
+	config.refill_interval = milliseconds{40};
 	RateLimiter limiter{config};
+
+	// Both deadlines start at the same point. The first refill should
+	// preserve half an interval, and a late wake can only add tokens.
 	const steady_clock::time_point start = steady_clock::now();
-
-	std::this_thread::sleep_until(start + milliseconds{150});
+	std::this_thread::sleep_until(start + 3 * config.refill_interval / 2);
 	ASSERT_TRUE(limiter.try_acquire());
-	std::this_thread::sleep_until(start + milliseconds{210});
-
+	std::this_thread::sleep_until(start + 2 * config.refill_interval);
 	EXPECT_TRUE(limiter.try_acquire());
 }
 
@@ -163,12 +144,12 @@ TEST(RateLimit, AvailableTokensIncludesTokensEarnedWhileIdle) {
 	RateLimiter::Config config;
 	config.max_tokens = 3;
 	config.initial_tokens = 0;
-	config.refill_interval = milliseconds{20};
+	config.refill_interval = milliseconds{1};
 	const RateLimiter limiter{config};
 
-	std::this_thread::sleep_for(milliseconds{70});
-
-	EXPECT_EQ(limiter.available_tokens(), 3);
+	// Past saturation, extra scheduler delay cannot change the token count.
+	std::this_thread::sleep_for((config.max_tokens + 1) * config.refill_interval);
+	EXPECT_EQ(limiter.available_tokens(), config.max_tokens);
 }
 
 TEST(RateLimit, WithoutADailyCapNothingIsReportedRemaining) {

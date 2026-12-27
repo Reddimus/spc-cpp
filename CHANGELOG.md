@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `make test` runs CTest cases in parallel. Set `NPROC=1` on the make
+  command line to run them serially. Both `make test` and `make coverage`
+  fail if CTest finds no tests. Default builds skip unused GoogleMock targets.
 - The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.28.
 
 ### Documentation

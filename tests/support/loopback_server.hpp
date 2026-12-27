@@ -99,7 +99,10 @@ inline Socket listen_on_loopback(std::uint16_t& port) {
 		throw std::runtime_error("bind() or listen() failed");
 	}
 	AddressLength length = sizeof(address);
-	(void)::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length);
+	if (::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
+		close_socket(listener);
+		throw std::runtime_error("getsockname() failed");
+	}
 	port = ntohs(address.sin_port);
 	return listener;
 }

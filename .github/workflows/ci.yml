@@ -10,9 +10,9 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; runs on main always finish.
+# Only updates to the same pull request share a group and cancel older runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -40,6 +40,7 @@ jobs:
             options: -DCMAKE_CXX_COMPILER=clang++-19
     env:
       PACKAGES: ${{ matrix.packages }}
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -58,13 +59,23 @@ jobs:
           # The locale tests skip without a comma-decimal locale.
           sudo locale-gen de_DE.UTF-8
           g++ --version
+      - &matrix-ccache
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: ${{ matrix.check }}-${{ runner.arch }}
+          max-size: 64M
+          # PRs can restore main's cache without saving a copy on each update.
+          save: ${{ github.event_name == 'push' }}
       - name: Build and test
         env:
           OPTIONS: ${{ matrix.options }}
         run: make test CMAKE_ARGS="-DSPC_WARNINGS_AS_ERRORS=ON $OPTIONS"
       - name: Check the ARM64 SDK and command
         if: matrix.check == 'build-linux-arm64'
-        env: &preview
+        env: &consumer-env
+          # Normalize the random build directory in compiler cache keys.
+          TMPDIR: ${{ runner.temp }}
+          CCACHE_BASEDIR: ${{ runner.temp }}
           SPC_PACKAGE_DIR: ${{ runner.temp }}/packages
           SPC_PREVIEW_SHA: ${{ github.sha }}
         run: ./tools/test_consumers.sh
@@ -100,8 +111,16 @@ jobs:
   build-macos:
     runs-on: macos-26
     timeout-minutes: 30
+    env: &compiler-env
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - *checkout
+      - &ccache
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: ${{ github.job }}-${{ runner.arch }}
+          max-size: 64M
+          save: ${{ github.event_name == 'push' }}
       - name: Build for arm64 and x86_64, macOS 13.4 and later
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPC_WARNINGS_AS_ERRORS=ON
@@ -122,7 +141,7 @@ jobs:
             grep -q '/usr/lib/libcurl.4.dylib ' <<<"$libs"
           done
       - name: Test the arm64 slice
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
       - name: Test the x86_64 slice under Rosetta 2
         run: |
           arch -x86_64 build/tests/spc_tests
@@ -131,7 +150,7 @@ jobs:
       - name: Run each benchmark once
         run: build/benchmarks/spc_benchmarks --benchmark_dry_run=true
       - name: Check installed and FetchContent consumers
-        env: *preview
+        env: *consumer-env
         run: ./tools/test_consumers.sh
       - &upload-preview
         if: github.event_name == 'push'
@@ -185,6 +204,7 @@ jobs:
   build-macos-xcode16:
     runs-on: macos-15
     timeout-minutes: 30
+    env: *compiler-env
     steps:
       - *checkout
       - name: Select Xcode 16.4
@@ -193,13 +213,14 @@ jobs:
           version=$(c++ --version)
           echo "$version"
           grep -q '^Apple clang version 17\.' <<<"$version"
+      - *ccache
       - name: Build
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPC_WARNINGS_AS_ERRORS=ON
           -DCMAKE_OSX_DEPLOYMENT_TARGET=13.4
       - run: cmake --build build --parallel
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
 
   build-windows:
     name: ${{ matrix.check }}
@@ -230,7 +251,8 @@ jobs:
           key: vcpkg-${{ runner.arch }}-windows-cli-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json', 'ports/spc-cpp/**') }}
           restore-keys: vcpkg-${{ runner.arch }}-windows-cli-
       - name: Test MSVC, extracted SDK and CLI, and vcpkg registry
-        env: *preview
+        env:
+          SPC_PREVIEW_SHA: ${{ github.sha }}
         run: ./.github/scripts/test-windows.ps1
       - *upload-preview
 
@@ -262,11 +284,17 @@ jobs:
             option: SPC_ENABLE_THREAD_SANITIZER
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env: *compiler-env
     steps:
       - *checkout
       - *linux-deps
-      - run: make debug CMAKE_ARGS="-D${{ matrix.option }}=ON -DSPC_BUILD_EXAMPLES=OFF -DSPC_WARNINGS_AS_ERRORS=ON"
-      - run: ctest --test-dir build --output-on-failure
+      - *matrix-ccache
+      # The release matrix already compiles every public header on its own.
+      - name: Build the instrumented test suite
+        run: |
+          make configure-debug CMAKE_ARGS="-D${{ matrix.option }}=ON -DSPC_BUILD_EXAMPLES=OFF -DSPC_WARNINGS_AS_ERRORS=ON"
+          cmake --build build --parallel 4 --target spc_tests
+      - run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
         env:
           ASAN_OPTIONS: detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -274,17 +302,21 @@ jobs:
   clang-tidy:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env: *compiler-env
     steps:
       - *checkout
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang-18 clang-tidy-18 \
+            build-essential ninja-build clang-18 clang-tidy-18 \
             libc++-18-dev libc++abi-18-dev libcurl4-openssl-dev
+      - *ccache
+      # Ninja can check the API while the other libraries are still building.
       - name: Compile the libraries with clang-tidy
         run: >-
-          make tidy CMAKE_ARGS="-DCMAKE_CXX_COMPILER=clang++-18
+          make tidy CMAKE_ARGS="-G Ninja -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
+          -DCMAKE_CXX_COMPILER=clang++-18
           -DCMAKE_CXX_FLAGS=-stdlib=libc++
           -DSPC_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-18"
 
@@ -294,6 +326,7 @@ jobs:
     outputs:
       starter: ${{ steps.starters.outputs.starter }}
       preview: ${{ steps.starters.outputs.preview }}
+    env: *compiler-env
     steps:
       - *checkout
       - name: Install dependencies
@@ -301,12 +334,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake libcurl4-openssl-dev
+      - *ccache
       - name: Test both consumer paths with Ubuntu's CMake 3.28
         run: |
           export PATH="/usr/bin:$PATH"
           cmake --version | grep -F 'cmake version 3.28.'
           ./tools/test_consumers.sh
-        env: *preview
+        env: *consumer-env
       - *upload-preview
       - name: Hash the two source projects independently of Pages
         if: github.event_name == 'push'

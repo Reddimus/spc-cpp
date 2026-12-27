@@ -181,6 +181,7 @@ endif()
 if(SPC_BUILD_TESTS)
     FetchContent_Declare(
         googletest # v1.18.0
+        EXCLUDE_FROM_ALL
         URL https://github.com/google/googletest/archive/063de7e9578f82b369302001269680b4b1553359.tar.gz
         URL_HASH SHA256=623fe05d283020f37a579a8985ba338091ac7229da62b5591ff40acdf05b95e2
     )

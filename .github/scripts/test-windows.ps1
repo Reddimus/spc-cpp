@@ -18,9 +18,10 @@ $platform, $cpu = switch ($env:RUNNER_ARCH) {
 $triplet = "$($platform.ToLowerInvariant())-windows"
 $toolchain = @('-A', $platform, "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake")
 $sdk = $toolchain + "-DVCPKG_TARGET_TRIPLET=$triplet"
-cmake -S . -B build @sdk -DSPC_WARNINGS_AS_ERRORS=ON "-DSPC_PREVIEW_SHA=$preview"
-cmake --build build --config Release --parallel 4
-ctest --test-dir build -C Release --output-on-failure --parallel 4
+# MSBuild schedules projects. Let MSVC compile two files per project.
+cmake -S . -B build @sdk -DCMAKE_CXX_FLAGS_INIT=/MP2 -DSPC_WARNINGS_AS_ERRORS=ON "-DSPC_PREVIEW_SHA=$preview"
+cmake --build build --config Release --parallel 2
+ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel 4
 
 $version = (Select-String '^CMAKE_PROJECT_VERSION:STATIC=' build/CMakeCache.txt).Line.Split('=')[1]
 $buildVersion = if ($preview) { "$version-preview.g$preview" } else { $version }
@@ -28,11 +29,11 @@ $tag = $env:SPC_PACKAGE_TAG ?? "v$buildVersion"
 if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$' -or $tag.Split('-')[0] -cne "v$version") {
     throw "Package tag $tag must match v$version"
 }
-cmake -S . -B portable @toolchain "-DVCPKG_TARGET_TRIPLET=$triplet-static" `
+cmake -S . -B portable @toolchain "-DVCPKG_TARGET_TRIPLET=$triplet-static" -DCMAKE_CXX_FLAGS_INIT=/MP2 `
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DSPC_BUILD_TESTS=OFF `
     "-DSPC_PREVIEW_SHA=$preview" -DSPC_BUILD_EXAMPLES=ON `
     -DSPC_BUILD_CLI=ON -DSPC_WARNINGS_AS_ERRORS=ON
-cmake --build portable --config Release --parallel 4 --target spc-outlook example_static_feed
+cmake --build portable --config Release --parallel 2 --target spc-outlook example_static_feed
 
 $name = "spc-cpp-$($tag.Substring(1))-Windows-$cpu"
 $stage = "$PWD/build/$name"

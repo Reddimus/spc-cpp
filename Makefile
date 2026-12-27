@@ -32,7 +32,7 @@ debug: configure-debug
 	@$(CMAKE) --build $(BUILD_DIR) -j$(NPROC)
 
 test: build
-	@ctest --test-dir $(BUILD_DIR) --output-on-failure
+	@ctest --test-dir $(BUILD_DIR) --output-on-failure --no-tests=error --parallel $(NPROC)
 
 test-consumers:
 	@./tools/test_consumers.sh
@@ -92,7 +92,7 @@ bench:
 coverage:
 	@$(CMAKE) -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DSPC_ENABLE_COVERAGE=ON
 	@$(CMAKE) --build build-coverage -j$(NPROC)
-	@ctest --test-dir build-coverage --output-on-failure
+	@ctest --test-dir build-coverage --output-on-failure --no-tests=error
 	@lcov --capture --directory build-coverage --output-file build-coverage/coverage.info \
 		--include '$(CURDIR)/src/*' --include '$(CURDIR)/include/*'
 	@genhtml build-coverage/coverage.info --output-directory build-coverage/report

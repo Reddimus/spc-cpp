@@ -96,10 +96,8 @@ std::string gzip_stored(std::string_view data) {
 }
 
 TEST(LoopbackServer, ShutdownIsBoundedWhenAClientStopsReading) {
-	std::atomic<bool> responding{false};
 	std::unique_ptr<LoopbackServer> server =
-		std::make_unique<LoopbackServer>([&](const LoopbackRequest&) {
-			responding = true;
+		std::make_unique<LoopbackServer>([](const LoopbackRequest&) {
 			return http_response("200 OK", std::string(8 * 1024 * 1024, 'x'));
 		});
 	struct Socket {
@@ -108,6 +106,7 @@ TEST(LoopbackServer, ShutdownIsBoundedWhenAClientStopsReading) {
 	};
 	const Socket client{::socket(AF_INET, SOCK_STREAM, 0)};
 	ASSERT_NE(client.value, test::socket_detail::kInvalidSocket);
+	test::socket_detail::limit_io_time(client.value);
 	const int receive_buffer = 1024;
 	test::socket_detail::set_option(client.value, SO_RCVBUF, &receive_buffer,
 									sizeof(receive_buffer));
@@ -119,13 +118,9 @@ TEST(LoopbackServer, ShutdownIsBoundedWhenAClientStopsReading) {
 			  0);
 	constexpr char request[] = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
 	ASSERT_GT(::send(client.value, request, sizeof(request) - 1, 0), 0);
-	const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-	while (!responding && std::chrono::steady_clock::now() - started < std::chrono::seconds{2}) {
-		std::this_thread::yield();
-	}
-	ASSERT_TRUE(responding);
 	char first_byte{};
 	ASSERT_EQ(::recv(client.value, &first_byte, 1, 0), 1);
+	const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 	server.reset(); // The client deliberately keeps its unread socket open.
 	EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds{5});
 }
@@ -412,9 +407,7 @@ TEST(HttpClient, AFailedHttpsRequestLeavesHttpRedirectsAllowedOnItsHandle) {
 	LoopbackServer origin{[&target](const LoopbackRequest&) {
 		return http_response("302 Found", "", "Location: " + target.url("/final") + "\r\n");
 	}};
-	ClientConfig config;
-	config.timeout = std::chrono::seconds{1};
-	const HttpClient client{config};
+	const HttpClient client;
 
 	// Port zero cannot host a server; the request only configures the handle.
 	EXPECT_FALSE(client.get("https://127.0.0.1:0/"));
@@ -672,14 +665,16 @@ TEST(HttpClient, OneClientServesConcurrentRequests) {
 }
 
 TEST(HttpClient, AMovedFromClientReportsAnErrorInsteadOfCrashing) {
+	LoopbackServer server{[](const LoopbackRequest&) { return http_response("200 OK", "{}"); }};
 	HttpClient original;
 	const HttpClient moved{std::move(original)};
 
 	// NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-	const Result<HttpResponse> response = original.get("http://127.0.0.1:9/");
+	const Result<HttpResponse> response = original.get(server.url("/"));
 
 	ASSERT_FALSE(response);
 	EXPECT_EQ(response.error().code, ErrorCode::InvalidRequest);
+	EXPECT_TRUE(server.requests().empty());
 	EXPECT_TRUE(moved.config().verify_ssl);
 	// NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 	EXPECT_EQ(original.config().max_response_bytes, ClientConfig{}.max_response_bytes);
