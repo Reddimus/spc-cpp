@@ -152,7 +152,7 @@ flowchart LR
 
 [Build and test from source on Windows 11 or Ubuntu under WSL 2](CONTRIBUTING.md#windows-11-and-ubuntu-on-wsl).
 
-Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC) and libcurl 7.86+. The Windows starter builds libcurl for you.
+Use a C++23 compiler (GCC 13+, Clang 18+ with libc++ or 19+ with libstdc++, Apple Clang 17+, or MSVC 19.44+) and libcurl 7.86+. The Windows starter builds libcurl for you.
 
 ### Starter ZIP
 
