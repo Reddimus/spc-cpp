@@ -23,6 +23,62 @@ make install-hooks   # optional: runs make lint before each commit
 
 Run `make help` to see all available build, test, lint, and benchmark targets.
 
+## Windows 11 and Ubuntu on WSL
+
+Run these commands from the repository root. Each platform needs its own build directory.
+
+### Windows 11 or later (x64)
+
+Install **Desktop development with C++**, Git, Python 3 and Ninja. For a source
+build, use Visual Studio 2022 17.14+ with CMake 3.28+ or Visual Studio 2026
+with CMake 4.2+. The [prebuilt SDK](README.md#platform-notes) requires VS 2026.
+
+From Start, open **x64 Native Tools Command Prompt** for your Visual Studio
+version and run `powershell -NoProfile`. Check that `$env:VSCMD_ARG_TGT_ARCH`
+prints `x64` and `cl` reports version 19.44 or newer for x64.
+If `cmake --version` selects an older bundled copy, put the newer CMake
+`bin` directory first on `PATH` in that shell.
+
+Use a dedicated [vcpkg](https://github.com/microsoft/vcpkg) checkout. To match
+[Windows CI](.github/scripts/test-windows.ps1), run this once from the project
+root with an unused directory. Bootstrap after selecting the manifest baseline
+so the executable can read that revision's port metadata.
+
+```powershell
+$baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+$env:VCPKG_ROOT = "$env:USERPROFILE\vcpkg-$($baseline.Substring(0, 8))"
+git clone --no-checkout --depth 1 https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
+git -C "$env:VCPKG_ROOT" fetch --depth 1 origin $baseline
+git -C "$env:VCPKG_ROOT" checkout --detach $baseline
+& "$env:VCPKG_ROOT\bootstrap-vcpkg.bat"
+```
+
+In a new shell, set `$env:VCPKG_ROOT` to that same directory before configuring.
+CMake installs dependencies from `vcpkg.json` on the first configure.
+
+```powershell
+cmake -S . -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows -DSPC_BUILD_CLI=ON
+cmake --build build-windows --parallel 4
+ctest --test-dir build-windows --output-on-failure
+```
+
+### Ubuntu on WSL 2
+
+Use Ubuntu 24.04 or 26.04 with GCC 13+ and CMake 3.28+. Clone with Linux Git
+under `~/src` and run the commands in Ubuntu.
+
+```bash
+sudo apt update
+sudo apt install build-essential git cmake ninja-build pkg-config python3 \
+  libcurl4-openssl-dev libssl-dev locales
+sudo locale-gen de_DE.UTF-8  # Include the locale tests
+cmake -S . -B build-wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPC_BUILD_CLI=ON
+cmake --build build-wsl --parallel 4
+ctest --test-dir build-wsl --output-on-failure
+```
+
 ## Project layout
 
 ```mermaid
