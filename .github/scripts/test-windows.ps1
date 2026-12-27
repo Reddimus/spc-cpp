@@ -20,7 +20,7 @@ $toolchain = @('-A', $platform, "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsyst
 $sdk = $toolchain + "-DVCPKG_TARGET_TRIPLET=$triplet"
 cmake -S . -B build @sdk -DSPC_WARNINGS_AS_ERRORS=ON "-DSPC_PREVIEW_SHA=$preview"
 cmake --build build --config Release --parallel 4
-ctest --test-dir build -C Release --output-on-failure --parallel 4
+ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel 4
 
 $version = (Select-String '^CMAKE_PROJECT_VERSION:STATIC=' build/CMakeCache.txt).Line.Split('=')[1]
 $buildVersion = if ($preview) { "$version-preview.g$preview" } else { $version }
