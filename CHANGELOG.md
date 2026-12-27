@@ -10,6 +10,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The Homebrew tap, vcpkg registry and stable C++ starter now use v0.4.28.
 
+### Documentation
+
+- Add separate build and test instructions for native Windows 11 x64 and
+  Ubuntu 24.04 or 26.04 on WSL 2 in `CONTRIBUTING.md`.
+
 ## [0.4.28] - 2026-12-26
 
 ### Security
