@@ -37,11 +37,23 @@ From Start, open **x64 Native Tools Command Prompt** for your Visual Studio
 version and run `powershell -NoProfile`. Check that `$env:VSCMD_ARG_TGT_ARCH`
 prints `x64` and `cl` reports version 19.44 or newer for x64.
 If `cmake --version` selects an older bundled copy, put the newer CMake
-`bin` directory first on `PATH` in that shell. Set `$env:VCPKG_ROOT` to a
-[bootstrapped vcpkg checkout](https://learn.microsoft.com/vcpkg/get_started/get-started).
-For VS 2026, use [vcpkg-tool 2025-10-10](https://github.com/microsoft/vcpkg-tool/releases/tag/2025-10-10)
-or later. If `& "$env:VCPKG_ROOT/vcpkg.exe" version` reports an older tool,
-update the checkout and rerun `bootstrap-vcpkg.bat`.
+`bin` directory first on `PATH` in that shell.
+
+Use a dedicated [vcpkg](https://github.com/microsoft/vcpkg) checkout. To match
+[Windows CI](.github/scripts/test-windows.ps1), run this once from the project
+root with an unused directory. Bootstrap after selecting the manifest baseline
+so the executable can read that revision's port metadata.
+
+```powershell
+$baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+$env:VCPKG_ROOT = "$env:USERPROFILE\vcpkg-$($baseline.Substring(0, 8))"
+git clone --no-checkout --depth 1 https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
+git -C "$env:VCPKG_ROOT" fetch --depth 1 origin $baseline
+git -C "$env:VCPKG_ROOT" checkout --detach $baseline
+& "$env:VCPKG_ROOT\bootstrap-vcpkg.bat"
+```
+
+In a new shell, set `$env:VCPKG_ROOT` to that same directory before configuring.
 CMake installs dependencies from `vcpkg.json` on the first configure.
 
 ```powershell
