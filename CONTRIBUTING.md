@@ -29,9 +29,12 @@ Run these commands from the repository root. Each platform needs its own build d
 
 ### Windows 11 or later (x64)
 
-Install Visual Studio 2022 17.14+ with **Desktop development with C++**, Git, Python 3,
-Ninja and CMake 3.28+. From Start, open **x64 Native Tools Command Prompt
-for VS 2022** and run `powershell -NoProfile`. Check that `$env:VSCMD_ARG_TGT_ARCH`
+Install **Desktop development with C++**, Git, Python 3 and Ninja. For a source
+build, use Visual Studio 2022 17.14+ with CMake 3.28+ or Visual Studio 2026
+with CMake 4.2+. The [prebuilt SDK](README.md#platform-notes) requires VS 2026.
+
+From Start, open **x64 Native Tools Command Prompt** for your Visual Studio
+version and run `powershell -NoProfile`. Check that `$env:VSCMD_ARG_TGT_ARCH`
 prints `x64` and `cl` reports version 19.44 or newer for x64.
 If `cmake --version` selects an older bundled copy, put the newer CMake
 `bin` directory first on `PATH` in that shell. Set `$env:VCPKG_ROOT` to a
