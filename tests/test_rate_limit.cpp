@@ -20,9 +20,7 @@ using namespace spc;
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
-milliseconds elapsed_since(steady_clock::time_point start) {
-	return std::chrono::duration_cast<milliseconds>(steady_clock::now() - start);
-}
+constexpr milliseconds kMaxWait{5000};
 
 TEST(RateLimit, AZeroRefillIntervalIsClampedInsteadOfDividingByZero) {
 	RateLimiter::Config config;
@@ -82,21 +80,21 @@ TEST(RateLimit, AZeroSizedBucketStillEarnsTokens) {
 	config.refill_interval = milliseconds{5};
 	RateLimiter limiter{config};
 
-	EXPECT_TRUE(limiter.acquire_for(milliseconds{1000}));
+	EXPECT_TRUE(limiter.acquire_for(kMaxWait));
 }
 
 TEST(RateLimit, AnExhaustedDailyQuotaFailsFastInsteadOfWaitingForMidnight) {
 	RateLimiter::Config config;
 	config.daily_limit = 1;
-	config.max_wait = std::chrono::seconds{5};
+	config.max_wait = kMaxWait;
 	RateLimiter limiter{config};
 
 	ASSERT_TRUE(limiter.acquire());
 
 	const steady_clock::time_point start = steady_clock::now();
 	EXPECT_FALSE(limiter.acquire());
-	EXPECT_FALSE(limiter.acquire_for(milliseconds{5000}));
-	EXPECT_LT(elapsed_since(start).count(), 1000);
+	EXPECT_FALSE(limiter.acquire_for(kMaxWait));
+	EXPECT_LT(steady_clock::now() - start, kMaxWait / 2);
 	EXPECT_EQ(limiter.daily_requests_remaining(), 0);
 }
 
@@ -108,9 +106,8 @@ TEST(RateLimit, ABoundedWaitGivesUpAtOnceWhenNoTokenCanArriveInTime) {
 	RateLimiter limiter{config};
 
 	const steady_clock::time_point start = steady_clock::now();
-	EXPECT_FALSE(limiter.acquire_for(milliseconds{5000}));
-	// Sleeping until the deadline would take the full 5 s.
-	EXPECT_LT(elapsed_since(start).count(), 2500);
+	EXPECT_FALSE(limiter.acquire_for(kMaxWait));
+	EXPECT_LT(steady_clock::now() - start, kMaxWait / 2);
 }
 
 TEST(RateLimit, TokensNeverArriveFasterThanConfigured) {

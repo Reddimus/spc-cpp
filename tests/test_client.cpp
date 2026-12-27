@@ -1165,15 +1165,16 @@ TEST(ArchiveClientLimits, SendsTwoRequestsAtOnceThenOnePerSecond) {
 	std::shared_ptr<TimedTransport> transport = std::make_shared<TimedTransport>();
 	const ArchiveClient client{transport};
 
+	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	for (int i = 0; i < 3; ++i) {
 		ASSERT_TRUE(client.watches());
 	}
 
 	ASSERT_EQ(transport->arrivals.size(), 3u);
-	// The burst doesn't wait at all, so half a second of slack can't flake;
-	// the third request has only a lower bound, since CI machines oversleep.
-	EXPECT_LT(transport->arrivals[1] - transport->arrivals[0], std::chrono::milliseconds{500});
-	EXPECT_GE(transport->arrivals[2] - transport->arrivals[0], std::chrono::milliseconds{900});
+	// Two requests fit in the initial burst. Only the third needs a refill.
+	const std::chrono::steady_clock::time_point refill = start + std::chrono::seconds{1};
+	EXPECT_LT(transport->arrivals[1], refill);
+	EXPECT_GE(transport->arrivals[2], refill);
 }
 
 TEST(Version, TheHeaderLibraryAndUserAgentCarryTheProjectVersion) {

@@ -407,9 +407,7 @@ TEST(HttpClient, AFailedHttpsRequestLeavesHttpRedirectsAllowedOnItsHandle) {
 	LoopbackServer origin{[&target](const LoopbackRequest&) {
 		return http_response("302 Found", "", "Location: " + target.url("/final") + "\r\n");
 	}};
-	ClientConfig config;
-	config.timeout = std::chrono::seconds{1};
-	const HttpClient client{config};
+	const HttpClient client;
 
 	// Port zero cannot host a server; the request only configures the handle.
 	EXPECT_FALSE(client.get("https://127.0.0.1:0/"));

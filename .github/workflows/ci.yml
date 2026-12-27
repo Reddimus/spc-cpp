@@ -63,6 +63,9 @@ jobs:
         uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
           key: ${{ matrix.check }}-${{ runner.arch }}
+          max-size: 64M
+          # PRs can restore main's cache without saving a copy on each update.
+          save: ${{ github.event_name == 'push' }}
       - name: Build and test
         env:
           OPTIONS: ${{ matrix.options }}
@@ -116,6 +119,8 @@ jobs:
         uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
           key: ${{ github.job }}-${{ runner.arch }}
+          max-size: 64M
+          save: ${{ github.event_name == 'push' }}
       - name: Build for arm64 and x86_64, macOS 13.4 and later
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPC_WARNINGS_AS_ERRORS=ON
@@ -304,12 +309,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang-18 clang-tidy-18 \
+            build-essential ninja-build clang-18 clang-tidy-18 \
             libc++-18-dev libc++abi-18-dev libcurl4-openssl-dev
       - *ccache
+      # Ninja can check the API while the other libraries are still building.
       - name: Compile the libraries with clang-tidy
         run: >-
-          make tidy CMAKE_ARGS="-DCMAKE_CXX_COMPILER=clang++-18
+          make tidy CMAKE_ARGS="-G Ninja -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
+          -DCMAKE_CXX_COMPILER=clang++-18
           -DCMAKE_CXX_FLAGS=-stdlib=libc++
           -DSPC_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-18"
 
